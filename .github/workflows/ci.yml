@@ -18,7 +18,7 @@ jobs:
     name: build-and-test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -37,7 +37,7 @@ jobs:
     name: lint-deploy-configs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: ShellCheck scripts
         run: |
           files=$(find deploy -name '*.sh' 2>/dev/null || true)
