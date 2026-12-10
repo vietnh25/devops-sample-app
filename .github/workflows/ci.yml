@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build & test
+        run: mvn -B verify
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-jar
+          path: target/app.jar
+          retention-days: 7
+
+  lint-deploy:
+    name: lint-deploy-configs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: ShellCheck scripts
+        run: |
+          files=$(find deploy -name '*.sh' 2>/dev/null || true)
+          if [ -n "$files" ]; then shellcheck $files; else echo "Không có script nào"; fi
+      - name: nginx -t
+        run: |
+          if [ -d deploy/nginx ]; then
+            docker run --rm -v "$PWD/deploy/nginx:/cfg:ro" nginx:stable sh -c '
+              mkdir -p /etc/ssl/app &&
+              openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj "/CN=ci" \
+                -keyout /etc/ssl/app/privkey.pem -out /etc/ssl/app/fullchain.pem 2>/dev/null &&
+              cp /cfg/*.conf /etc/nginx/conf.d/ && rm -f /etc/nginx/conf.d/default.conf &&
+              nginx -t'
+          else echo "Chưa có cấu hình Nginx"; fi
