@@ -1,0 +1,30 @@
+[Unit]
+Description=devops-sample-app (Spring Boot)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=app
+Group=app
+WorkingDirectory=/opt/app
+EnvironmentFile=-/etc/app/app.env
+ExecStart=/usr/bin/java $JAVA_OPTS -jar /opt/app/app.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+StandardOutput=append:/var/log/app/app.log
+StandardError=append:/var/log/app/app.log
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/log/app /opt/app
+
+[Install]
+WantedBy=multi-user.target
