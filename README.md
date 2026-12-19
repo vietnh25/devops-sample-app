@@ -3,19 +3,41 @@
 Repo mẫu để luyện quy trình DevOps: app Spring Boot nhỏ, CI bằng GitHub Actions,
 nhánh `main` được bảo vệ và mọi thay đổi đi qua Pull Request.
 
-## Chạy local
+## Chạy cả stack bằng Docker Compose
+Gồm 4 service: `nginx` (cổng duy nhất mở ra ngoài) → `frontend` (React) và `backend` (Spring Boot) → `db` (PostgreSQL 18).
+
 ```bash
-mvn verify            # build + test
-java -jar target/app.jar
+cp .env.example .env          # đổi POSTGRES_PASSWORD
+docker compose up -d --build  # chờ vài phút ở lần build đầu
+open http://localhost:8080    # giao diện React
 curl localhost:8080/api/hello
+curl localhost:8080/api/notes
 curl localhost:8080/actuator/health
+docker compose logs -f backend
+docker compose down           # thêm -v để xoá luôn dữ liệu Postgres
+```
+
+| Service | Image | Ghi chú |
+|---|---|---|
+| `nginx` | `nginx:stable-alpine` | `/` → frontend, `/api/` → backend, chặn `/actuator/*` trừ `health` ([cấu hình](docker/nginx/nginx.conf)) |
+| `frontend` | build từ [`frontend/Dockerfile`](frontend/Dockerfile) | Vite build → Nginx unprivileged, SPA fallback |
+| `backend` | build từ [`Dockerfile`](Dockerfile) | Maven build → JRE 21, layer tách theo dependency, chạy user `app` (uid 10001), có `HEALTHCHECK` |
+| `db` | `postgres:18-alpine` | Volume `db-data`, chỉ nằm ở mạng `backend` nên nginx/frontend không chạm tới |
+
+Schema DB do Flyway quản lý ở `src/main/resources/db/migration`.
+
+## Chạy local không dùng Docker
+```bash
+mvn verify            # build + test (test dùng H2, không cần Postgres)
+java -jar target/app.jar   # cần Postgres ở localhost:5432, xem SPRING_DATASOURCE_* trong deploy/systemd/app.env.example
+cd frontend && npm install && npm run dev   # http://localhost:5173, /api được proxy sang :8080
 ```
 
 ## Quy trình làm việc (GitHub Flow)
 1. Tạo nhánh từ `main`: `git switch -c feat/ten-tinh-nang`
 2. Commit theo Conventional Commits (`feat:`, `fix:`, `chore:` ...)
 3. Push và mở PR vào `main`, điền PR template
-4. CI (`build-and-test`, `lint-deploy-configs`) phải xanh
+4. CI (`build-and-test`, `lint-deploy-configs`, `docker-build`) phải xanh
 5. Giải quyết hết comment review, rồi **Squash and merge**
 6. Nhánh tự xoá sau khi merge
 
@@ -31,7 +53,10 @@ curl localhost:8080/actuator/health
 
 ## Cấu trúc
 ```
-src/            app Spring Boot (Java 21)
+src/            app Spring Boot (Java 21) + Flyway migration
+frontend/       app React (Vite) + Dockerfile
+docker/         cấu hình Nginx reverse proxy cho docker compose
+compose.yaml    stack nginx + frontend + backend + Postgres
 deploy/         systemd, Nginx, logrotate, script vận hành
 .github/        CI, CODEOWNERS, PR template, Dependabot
 ```

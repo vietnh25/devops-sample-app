@@ -1,0 +1,65 @@
+# Chạy đủ stack: docker compose up -d --build  →  http://localhost:8080
+# Mật khẩu DB đọc từ file .env (copy từ .env.example); thiếu thì dùng giá trị mặc định chỉ dành cho local.
+name: devops-sample-app
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app_local_only}
+    volumes:
+      # Postgres 18+ dùng /var/lib/postgresql làm thư mục dữ liệu gốc
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+    # Mở cổng DB ra máy host khi cần debug bằng psql/DBeaver:
+    # ports: ["127.0.0.1:5432:5432"]
+
+  backend:
+    build: .
+    image: devops-sample-app/backend:local
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-app}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-app_local_only}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 768m
+    networks: [backend, frontend]
+
+  frontend:
+    build: ./frontend
+    image: devops-sample-app/frontend:local
+    restart: unless-stopped
+    networks: [frontend]
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    networks: [frontend]
+
+volumes:
+  db-data:
+
+networks:
+  # db chỉ nằm ở mạng backend: nginx/frontend không chạm được tới Postgres
+  backend:
+  frontend:
