@@ -1,0 +1,68 @@
+# Môi trường prod. Trước khi cài:
+#   1. Tạo Secret mật khẩu DB (không đưa mật khẩu vào git):
+#        kubectl -n devops-sample-app create secret generic devops-sample-app-db \
+#          --from-literal=POSTGRES_PASSWORD="$(openssl rand -base64 24)"
+#   2. Cluster có Traefik + metrics-server, và cert-manager với ClusterIssuer letsencrypt-prod nếu dùng TLS
+#   helm upgrade --install devops-sample-app charts/devops-sample-app -n devops-sample-app \
+#     -f charts/devops-sample-app/values-prod.yaml \
+#     --set backend.image.tag=<sha12> --set frontend.image.tag=<sha12>
+
+requireImageTag: true       # quên --set ...image.tag là helm báo lỗi
+imagePullSecrets: []        # thêm [{ name: ghcr-pull }] nếu package GHCR để private
+
+backend:
+  image:
+    repository: ghcr.io/vietnh25/devops-sample-app/backend
+    tag: ""                 # bắt buộc truyền --set backend.image.tag=<sha12>, không dùng tag trôi
+  autoscaling:
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests: { cpu: 500m, memory: 768Mi }
+    limits: { memory: 1Gi }
+  pdb:
+    minAvailable: 2
+  topologySpread: true
+
+frontend:
+  image:
+    repository: ghcr.io/vietnh25/devops-sample-app/frontend
+    tag: ""
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 6
+  pdb:
+    minAvailable: 1
+  topologySpread: true
+
+database:
+  name: app
+  username: app
+  existingSecret: devops-sample-app-db
+
+postgresql:
+  enabled: true             # đổi false + điền externalDatabase khi chuyển sang RDS
+  persistence:
+    size: 20Gi
+    storageClass: ""        # vd. gp3 trên EKS, longhorn/local-path trên cluster lab
+    retainOnDelete: true
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+
+externalDatabase:
+  host: ""                  # vd. app.xxxxxx.ap-southeast-1.rds.amazonaws.com
+  port: 5432
+
+ingress:
+  className: traefik
+  host: app.example.com     # đổi thành domain thật
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  tls:
+    enabled: true
+    secretName: devops-sample-app-tls
+
+networkPolicy:
+  enabled: true

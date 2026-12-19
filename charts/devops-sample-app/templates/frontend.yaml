@@ -1,0 +1,50 @@
+{{- $fullname := include "app.fullname" . }}
+{{- $sel := include "app.selectorLabels" (dict "ctx" . "component" "frontend") }}
+{{- $v := .Values.frontend }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-frontend
+  labels: {{- include "app.labels" . | nindent 4 }}
+    {{- $sel | nindent 4 }}
+spec:
+  selector: {{- $sel | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-frontend
+  labels: {{- include "app.labels" . | nindent 4 }}
+    {{- $sel | nindent 4 }}
+spec:
+  {{- if not $v.autoscaling.enabled }}
+  replicas: {{ $v.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels: {{- $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "app.labels" . | nindent 8 }}
+        {{- $sel | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "app.podSecurityContext" (dict "uid" 101) | nindent 8 }}
+      {{- include "app.scheduling" (dict "ctx" . "component" "frontend" "values" $v) | nindent 6 }}
+      containers:
+        - name: frontend
+          image: {{ include "app.image" (dict "ctx" . "image" $v.image "requireTag" .Values.requireImageTag) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          securityContext: {{- include "app.containerSecurityContext" . | nindent 12 }}

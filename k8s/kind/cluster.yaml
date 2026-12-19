@@ -1,0 +1,16 @@
+# Cluster kind 3 node: 1 control-plane + 2 worker (giống lab k8s-1..3 nhưng chạy trong Docker)
+#   kind create cluster --config k8s/kind/cluster.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: devops-sample-app
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # NodePort 30080 của Service traefik (Ingress controller) → http://localhost:8081 trên máy host
+      # (8081 để không đụng stack docker compose đang dùng 8080)
+      - containerPort: 30080
+        hostPort: 8081
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+  - role: worker
+  - role: worker

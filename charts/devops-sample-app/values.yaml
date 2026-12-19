@@ -1,0 +1,95 @@
+# Giá trị mặc định. Mỗi môi trường ghi đè bằng values-dev.yaml / values-prod.yaml:
+#   helm upgrade --install app charts/devops-sample-app -n <ns> -f charts/devops-sample-app/values-<env>.yaml
+
+# Đặt tên tài nguyên: <fullname>-backend, <fullname>-frontend, <fullname>-db ...
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []   # [{ name: ghcr-pull }] khi image GHCR để private
+requireImageTag: false # true → helm báo lỗi nếu backend/frontend.image.tag trống
+
+backend:
+  image:
+    repository: ghcr.io/vietnh25/devops-sample-app/backend
+    tag: ""              # trống → dùng appVersion của chart; CD đặt = commit SHA 12 ký tự
+    pullPolicy: IfNotPresent
+  replicaCount: 2        # bỏ qua khi autoscaling.enabled
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 768Mi }
+  javaOpts: "-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
+  extraEnv: []           # [{ name: SPRING_PROFILES_ACTIVE, value: prod }]
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpread: false  # true → rải pod đều trên các node
+
+frontend:
+  image:
+    repository: ghcr.io/vietnh25/devops-sample-app/frontend
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 64Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 80
+  pdb:
+    enabled: true
+    minAvailable: 1
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpread: false
+
+# Thông tin đăng nhập DB, dùng chung cho Postgres trong cluster và DB ngoài.
+database:
+  name: app
+  username: app
+  password: ""           # chỉ dùng khi existingSecret trống; để trống thì chart báo lỗi
+  # Secret có sẵn chứa key POSTGRES_PASSWORD (khuyên dùng cho prod, tạo bằng kubectl/External Secrets/Sealed Secrets)
+  existingSecret: ""
+
+# PostgreSQL chạy trong cluster (StatefulSet + PVC). Tắt để dùng DB ngoài (RDS...).
+postgresql:
+  enabled: true
+  image:
+    repository: postgres
+    tag: 18-alpine
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 1Gi
+    storageClass: ""     # trống → StorageClass mặc định của cluster
+    retainOnDelete: true # giữ PVC khi xoá/scale StatefulSet
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+# DB ngoài, dùng khi postgresql.enabled=false
+externalDatabase:
+  host: ""
+  port: 5432
+
+ingress:
+  enabled: true
+  className: traefik
+  annotations: {}
+  host: ""               # trống → nhận mọi host
+  tls:
+    enabled: false
+    secretName: ""       # cert-manager điền vào Secret này nếu có annotation cluster-issuer
+
+networkPolicy:
+  enabled: true          # chỉ pod backend nối được Postgres trong cluster
