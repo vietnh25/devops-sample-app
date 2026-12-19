@@ -77,3 +77,6 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+      # Dùng lại image vừa build: deploy A → B → rollback → bản lỗi tự quay về → rollback chỉ định
+      - name: Test deploy & rollback (deploy/scripts/deploy.sh)
+        run: deploy/scripts/test-deploy-rollback.sh

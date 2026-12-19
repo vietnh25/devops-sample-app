@@ -1,0 +1,216 @@
+# Tự động deploy lên VM mỗi khi merge vào main; rollback bằng tay qua "Run workflow".
+#
+# Luồng: build image backend/frontend → đẩy lên GHCR (tag = 12 ký tự đầu commit SHA)
+#        → SSH vào VM, upload release (compose.yaml + nginx.conf + release.env)
+#        → deploy/scripts/deploy.sh deploy <sha>: backup DB, compose up --wait, smoke test,
+#          lỗi thì tự quay về bản đang chạy.
+# Rollback: Actions → Deploy → Run workflow → action=rollback (để trống version = bản tốt trước đó).
+#
+# Cấu hình (Settings → Environments → production), chi tiết ở deploy/README.md:
+#   secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+#   variables (tuỳ chọn): DEPLOY_PORT, DEPLOY_APP_DIR, DEPLOY_RUNNER, APP_URL
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.github/rulesets/**'
+      - '.github/dependabot.yml'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'deploy = build & triển khai commit; rollback = quay về bản trước'
+        type: choice
+        options: [rollback, deploy]
+        default: rollback
+      version:
+        description: 'SHA commit (tuỳ chọn). Rollback để trống = bản chạy tốt gần nhất; deploy để trống = HEAD của nhánh'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# Mỗi lúc chỉ một lần deploy/rollback, không huỷ lần đang chạy dở
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build-images
+    if: github.event_name == 'push' || inputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      release: ${{ steps.meta.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.version || github.sha }}
+
+      - name: Tên image và release id
+        id: meta
+        run: |
+          sha=$(git rev-parse HEAD)
+          repo="${GITHUB_REPOSITORY,,}"
+          {
+            echo "release=${sha::12}"
+            echo "backend=ghcr.io/$repo/backend"
+            echo "frontend=ghcr.io/$repo/frontend"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push backend
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.backend }}:${{ steps.meta.outputs.release }}
+            ${{ steps.meta.outputs.backend }}:main
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build & push frontend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.frontend }}:${{ steps.meta.outputs.release }}
+            ${{ steps.meta.outputs.frontend }}:main
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: ${{ inputs.action == 'rollback' && 'rollback' || 'deploy' }}
+    needs: build
+    # Chạy cả khi build bị bỏ qua (rollback)
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    # VM trong mạng LAN (không có IP public): cài self-hosted runner và đặt biến DEPLOY_RUNNER=self-hosted
+    runs-on: ${{ vars.DEPLOY_RUNNER || 'ubuntu-latest' }}
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ACTION: ${{ inputs.action || 'deploy' }}
+      VERSION: ${{ inputs.version }}
+      RELEASE: ${{ needs.build.outputs.release }}
+      APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/devops-sample-app' }}
+    steps:
+      # Luôn lấy deploy.sh và compose.yaml từ đúng commit đã build
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.action == 'deploy' && inputs.version || github.sha }}
+
+      - name: Kiểm tra cấu hình
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Thiếu secret của environment production:$missing (xem deploy/README.md)"
+            exit 1
+          fi
+          if [ -n "$VERSION" ] && ! [[ "$VERSION" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::version phải là SHA commit (7-40 ký tự hex)"; exit 1
+          fi
+
+      - name: Cấu hình SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          d="$RUNNER_TEMP/ssh"
+          install -m 700 -d "$d"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$d/key" && chmod 600 "$d/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$d/known_hosts"
+          cat > "$d/config" <<EOF
+          Host vm
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile $d/key
+            IdentitiesOnly yes
+            UserKnownHostsFile $d/known_hosts
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+            ServerAliveInterval 30
+          EOF
+          echo "SSH=ssh -F $d/config vm" >> "$GITHUB_ENV"
+
+      - name: Upload deploy.sh lên VM
+        run: |
+          $SSH "mkdir -p '$APP_DIR/bin' '$APP_DIR/releases' '$APP_DIR/shared' && cat > '$APP_DIR/bin/deploy.sh' && chmod 755 '$APP_DIR/bin/deploy.sh'" \
+            < deploy/scripts/deploy.sh
+
+      - name: Upload release ${{ env.RELEASE }}
+        if: env.ACTION == 'deploy'
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          rel="$RUNNER_TEMP/release/$RELEASE"
+          mkdir -p "$rel/docker/nginx"
+          cp compose.yaml "$rel/"
+          cp docker/nginx/nginx.conf "$rel/docker/nginx/"
+          {
+            echo "BACKEND_IMAGE=ghcr.io/$repo/backend:$RELEASE"
+            echo "FRONTEND_IMAGE=ghcr.io/$repo/frontend:$RELEASE"
+            echo "GIT_SHA=$(git rev-parse HEAD)"
+          } > "$rel/release.env"
+          tar -C "$RUNNER_TEMP/release" -czf - "$RELEASE" | $SSH "tar -xzf - -C '$APP_DIR/releases'"
+
+      - name: Đăng nhập GHCR trên VM (token hết hạn khi job xong)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GH_TOKEN" | $SSH "docker login ghcr.io -u '$GH_ACTOR' --password-stdin"
+
+      - name: ${{ env.ACTION == 'rollback' && 'Rollback' || 'Deploy' }}
+        run: |
+          if [ "$ACTION" = deploy ]; then
+            $SSH "APP_DIR='$APP_DIR' '$APP_DIR/bin/deploy.sh' deploy '$RELEASE'"
+          else
+            $SSH "APP_DIR='$APP_DIR' '$APP_DIR/bin/deploy.sh' rollback $VERSION"
+          fi
+
+      - name: Trạng thái sau khi chạy
+        if: always()
+        run: |
+          [ -n "${SSH:-}" ] || exit 0
+          {
+            echo "### ${ACTION^} trên VM"
+            echo '~~~'
+            $SSH "APP_DIR='$APP_DIR' '$APP_DIR/bin/deploy.sh' status" 2>&1 || true
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Đăng xuất GHCR, xoá khoá SSH
+        if: always()
+        run: |
+          [ -z "${SSH:-}" ] || $SSH "docker logout ghcr.io" || true
+          rm -rf "$RUNNER_TEMP/ssh"

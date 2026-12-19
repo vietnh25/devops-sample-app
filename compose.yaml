@@ -24,7 +24,8 @@ services:
 
   backend:
     build: .
-    image: devops-sample-app/backend:local
+    # Trên VM, deploy.sh đặt BACKEND_IMAGE/FRONTEND_IMAGE = image GHCR theo commit SHA
+    image: ${BACKEND_IMAGE:-devops-sample-app/backend:local}
     restart: unless-stopped
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-app}
@@ -38,7 +39,7 @@ services:
 
   frontend:
     build: ./frontend
-    image: devops-sample-app/frontend:local
+    image: ${FRONTEND_IMAGE:-devops-sample-app/frontend:local}
     restart: unless-stopped
     networks: [frontend]
 
