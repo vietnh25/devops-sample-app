@@ -1,0 +1,27 @@
+# official: repo download.docker.com (docker-ce, bản mới nhất)
+# distro:   gói docker.io + docker-compose-v2 của Ubuntu (khi máy không ra được download.docker.com)
+docker_install_method: official
+docker_apt_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts['architecture']] | default('amd64') }}"
+docker_official_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+docker_distro_packages:
+  - docker.io
+  - docker-compose-v2
+  - docker-buildx
+
+# /etc/docker/daemon.json: giới hạn log container để không đầy đĩa
+docker_daemon_options:
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"
+  live-restore: true
+
+# Gói gỡ trước khi cài, tránh xung đột giữa hai cách cài
+docker_conflicting_packages:
+  official: [docker.io, docker-compose, docker-compose-v2, docker-doc, podman-docker, containerd, runc]
+  distro: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin, docker-buildx-plugin]

@@ -1,0 +1,27 @@
+- name: Kiểm tra action
+  ansible.builtin.assert:
+    that: app_deploy_action in ['deploy', 'rollback', 'status']
+    fail_msg: "app_deploy_action phải là deploy, rollback hoặc status (đang là '{{ app_deploy_action }}')"
+    quiet: true
+
+- name: Đọc trạng thái trên VM
+  ansible.builtin.include_tasks: state.yml
+
+- name: "{{ app_deploy_action | capitalize }}"
+  block:
+    - name: Đăng nhập registry
+      ansible.builtin.command:
+        argv: [docker, login, "{{ app_registry }}", -u, "{{ app_registry_user }}", --password-stdin]
+        stdin: "{{ app_registry_password }}"
+      when: app_registry_user | length > 0 and app_deploy_action != 'status'
+      changed_when: false
+      no_log: true
+
+    - name: "Chạy {{ app_deploy_action }}"
+      ansible.builtin.include_tasks: "{{ app_deploy_action }}.yml"
+  always:
+    - name: Đăng xuất registry (token không nằm lại trên VM)
+      ansible.builtin.command: docker logout {{ app_registry }}
+      when: app_registry_user | length > 0 and app_deploy_action != 'status'
+      changed_when: false
+      failed_when: false

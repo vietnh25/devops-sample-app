@@ -1,0 +1,114 @@
+- name: Kiểm tra tham số deploy
+  ansible.builtin.assert:
+    that:
+      - app_release is match('^[A-Za-z0-9._-]+$')
+      - app_backend_image | length > 0
+      - app_frontend_image | length > 0
+    fail_msg: Cần app_release (chỉ gồm chữ, số, . _ -), app_backend_image, app_frontend_image
+    quiet: true
+
+- name: Ghi nhớ bản đang chạy trước khi deploy
+  ansible.builtin.set_fact:
+    _app_prev: "{{ _app_current }}"
+
+- name: "Upload release {{ app_release }}"
+  vars:
+    _app_id: "{{ app_release }}"
+  block:
+    - name: Thư mục release
+      ansible.builtin.file:
+        path: "{{ _app_release_dir }}/docker/nginx"
+        state: directory
+        mode: "0755"
+
+    - name: Copy compose.yaml và nginx.conf
+      ansible.builtin.copy:
+        src: "{{ app_src_dir }}/{{ item }}"
+        dest: "{{ _app_release_dir }}/{{ item }}"
+        mode: "0644"
+      loop: [compose.yaml, docker/nginx/nginx.conf]
+
+    - name: Ghi release.env
+      ansible.builtin.copy:
+        dest: "{{ _app_release_dir }}/release.env"
+        mode: "0644"
+        content: |
+          BACKEND_IMAGE={{ app_backend_image }}
+          FRONTEND_IMAGE={{ app_frontend_image }}
+          GIT_SHA={{ app_git_sha }}
+
+- name: Báo triển khai lại bản đang chạy
+  ansible.builtin.debug:
+    msg: Triển khai lại đúng bản đang chạy
+  when: _app_prev == app_release
+
+- name: Backup DB trước khi chuyển release
+  ansible.builtin.include_tasks: backup.yml
+  vars:
+    _app_id: "{{ _app_prev }}"
+    _backup_label: "{{ app_release }}"
+  when: _app_prev | length > 0
+
+- name: Kích hoạt, lỗi thì tự quay về bản trước
+  block:
+    - name: "Kích hoạt {{ app_release }}"
+      ansible.builtin.include_tasks: activate.yml
+      vars:
+        _app_id: "{{ app_release }}"
+
+    - name: Ghi lịch sử
+      ansible.builtin.include_tasks: record.yml
+      vars:
+        _rec_id: "{{ app_release }}"
+        _rec_action: deploy
+        _rec_result: ok
+
+    - name: Dọn release cũ
+      ansible.builtin.include_tasks: prune.yml
+
+  rescue:
+    - name: Ghi lịch sử (lỗi)
+      ansible.builtin.include_tasks: record.yml
+      vars:
+        _rec_id: "{{ app_release }}"
+        _rec_action: deploy
+        _rec_result: failed
+
+    - name: Log container của bản lỗi
+      ansible.builtin.include_tasks: logs.yml
+      vars:
+        _app_id: "{{ app_release }}"
+
+    - name: Không có bản trước để quay về
+      ansible.builtin.fail:
+        msg: "Deploy {{ app_release }} lỗi, không có bản trước để quay về"
+      when: _app_prev | length == 0 or _app_prev == app_release
+
+    - name: "Tự rollback về {{ _app_prev }}"
+      block:
+        - name: "Kích hoạt lại {{ _app_prev }}"
+          ansible.builtin.include_tasks: activate.yml
+          vars:
+            _app_id: "{{ _app_prev }}"
+
+        - name: Ghi lịch sử (auto-rollback)
+          ansible.builtin.include_tasks: record.yml
+          vars:
+            _rec_id: "{{ _app_prev }}"
+            _rec_action: auto-rollback
+            _rec_result: ok
+      rescue:
+        - name: Ghi lịch sử (auto-rollback lỗi)
+          ansible.builtin.include_tasks: record.yml
+          vars:
+            _rec_id: "{{ _app_prev }}"
+            _rec_action: auto-rollback
+            _rec_result: failed
+
+        - name: Rollback cũng lỗi
+          ansible.builtin.fail:
+            msg: "Deploy {{ app_release }} lỗi và rollback về {{ _app_prev }} cũng lỗi, cần xử lý tay"
+
+    - name: Báo lỗi sau khi đã quay về
+      ansible.builtin.fail:
+        msg: "Deploy {{ app_release }} lỗi, đã quay về {{ _app_prev }}"

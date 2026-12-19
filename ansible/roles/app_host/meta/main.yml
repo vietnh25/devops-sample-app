@@ -1,0 +1,9 @@
+galaxy_info:
+  author: vietnh25
+  description: Thư mục ứng dụng và shared/.env trên VM
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble, resolute]
+dependencies: []

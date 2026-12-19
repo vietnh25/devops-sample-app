@@ -1,0 +1,6 @@
+profile: production
+exclude_paths:
+  - inventory/hosts.yml
+skip_list:
+  # app_host và app_deploy dùng chung biến app_* (cùng khai báo ở group_vars), không tách theo tên role
+  - var-naming[no-role-prefix]

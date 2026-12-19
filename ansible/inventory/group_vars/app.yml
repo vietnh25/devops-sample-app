@@ -1,0 +1,25 @@
+# Biến chung cho nhóm "app". Mọi biến mặc định xem roles/*/defaults/main.yml.
+
+# --- users ---
+users_accounts:
+  - name: deployer          # user GitHub Actions SSH vào để deploy
+    groups: [docker]
+    sudo: false
+    ssh_keys:
+      - "{{ lookup('ansible.builtin.env', 'DEPLOYER_PUBKEY') | default('', true) }}"
+  # - name: viet
+  #   groups: [docker]
+  #   sudo: true
+  #   ssh_keys: ["ssh-ed25519 AAAA... viet@laptop"]
+
+# --- firewall ---
+firewall_ssh_port: 22
+firewall_ssh_from: [any]                 # nên thu hẹp, vd. ["192.168.1.0/24"]
+# Cổng Docker publish ra ngoài (cổng trên host, = HTTP_PORT trong shared/.env)
+firewall_docker_ports:
+  - { port: 8080, proto: tcp, from: [any] }
+
+# --- app ---
+app_dir: /opt/devops-sample-app
+app_user: deployer
+app_http_port: 8080

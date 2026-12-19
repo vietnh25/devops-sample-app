@@ -1,0 +1,40 @@
+- name: Thư mục releases
+  ansible.builtin.file:
+    path: "{{ app_dir }}/releases"
+    state: directory
+    mode: "0755"
+
+- name: Symlink current
+  ansible.builtin.stat:
+    path: "{{ app_dir }}/current"
+  register: _app_current_stat
+
+- name: Đọc history.log
+  ansible.builtin.slurp:
+    src: "{{ _app_history_file }}"
+  register: _app_history_raw
+  failed_when: false
+
+- name: Đọc shared/.env
+  ansible.builtin.slurp:
+    src: "{{ app_dir }}/shared/.env"
+  register: _app_shared_env_raw
+  failed_when: false
+  no_log: true
+
+- name: Danh sách release trên VM
+  ansible.builtin.find:
+    paths: "{{ app_dir }}/releases"
+    file_type: directory
+  register: _app_releases_found
+
+- name: Tổng hợp trạng thái
+  ansible.builtin.set_fact:
+    _app_current: "{{ (_app_current_stat.stat.lnk_target | basename) if _app_current_stat.stat.islnk | default(false) else '' }}"
+    _app_history: "{{ (_app_history_raw.content | b64decode) if _app_history_raw.content is defined else '' }}"
+    _app_has_shared_env: "{{ _app_shared_env_raw.content is defined }}"
+    _app_http_port: >-
+      {{ ((_app_shared_env_raw.content | default('') | b64decode)
+          | regex_findall('(?m)^HTTP_PORT=(\S+)') | last | default('8080')) }}
+    # Mới nhất trước
+    _app_releases: "{{ _app_releases_found.files | sort(attribute='mtime', reverse=true) | map(attribute='path') | map('basename') | list }}"

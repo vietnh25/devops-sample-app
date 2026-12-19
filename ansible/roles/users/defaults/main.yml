@@ -1,0 +1,10 @@
+# Mỗi phần tử: name, groups (tuỳ chọn), sudo (true = sudo không mật khẩu), ssh_keys, shell, state (present/absent)
+users_accounts: []
+users_default_shell: /bin/bash
+# Chỉ giữ đúng các key khai báo (xoá key lạ trong authorized_keys)
+users_exclusive_keys: true
+
+# Cứng hoá SSH: tắt đăng nhập mật khẩu và root. Chỉ áp dụng khi có ít nhất 1 user sudo có key,
+# để không tự khoá mình ngoài máy.
+users_ssh_hardening: true
+users_ssh_allow_root: false

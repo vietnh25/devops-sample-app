@@ -1,0 +1,10 @@
+- name: Lấy docker compose logs
+  ansible.builtin.command:
+    argv: "{{ _app_compose + ['logs', '--tail', '50', '--no-color'] }}"
+  register: _app_logs
+  changed_when: false
+  failed_when: false
+
+- name: 50 dòng log cuối
+  ansible.builtin.debug:
+    var: _app_logs.stdout_lines

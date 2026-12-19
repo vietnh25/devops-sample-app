@@ -1,0 +1,15 @@
+firewall_ssh_port: 22
+# Nguồn được SSH vào: "any" hoặc CIDR. Với "any", UFW dùng rule "limit" (chặn brute-force).
+firewall_ssh_from: [any]
+
+# Cổng dịch vụ chạy thẳng trên host (không qua Docker): [{port, proto, from}]
+firewall_allow: []
+
+# Cổng Docker publish ra ngoài. Docker tự ghi iptables nên đi vòng qua UFW:
+# role chặn các cổng này ở chain DOCKER-USER, chỉ mở cổng (cổng phía host) liệt kê ở đây.
+firewall_docker_ports: []
+firewall_docker_filter: true
+firewall_external_interfaces:
+  - "{{ ansible_facts['default_ipv4']['interface'] }}"
+
+firewall_logging: low

@@ -1,0 +1,91 @@
+- name: Bỏ key rỗng (vd. biến môi trường chưa đặt)
+  ansible.builtin.set_fact:
+    users_list: >-
+      {%- set out = [] -%}
+      {%- for u in users_accounts -%}
+      {%- set _ = out.append(u | combine({'ssh_keys': (u.ssh_keys | default([]) | select | list)})) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Đảm bảo các nhóm phụ tồn tại
+  ansible.builtin.group:
+    name: "{{ item }}"
+    state: present
+  loop: "{{ users_list | selectattr('state', 'undefined') | map(attribute='groups') | select('defined') | flatten | unique }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Tạo / cập nhật user
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    shell: "{{ item.shell | default(users_default_shell) }}"
+    groups: "{{ item.groups | default([]) }}"
+    append: true
+    create_home: true
+    state: "{{ item.state | default('present') }}"
+    remove: "{{ item.state | default('present') == 'absent' }}"
+  loop: "{{ users_list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Ghi authorized_keys
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ item.ssh_keys | join('\n') }}"
+    exclusive: "{{ users_exclusive_keys }}"
+  loop: "{{ users_list | rejectattr('state', 'defined') | selectattr('ssh_keys') }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Quyền sudo
+  ansible.builtin.copy:
+    content: "{{ item.name }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: "/etc/sudoers.d/90-{{ item.name }}"
+    mode: "0440"
+    validate: visudo -cf %s
+  loop: "{{ users_list | rejectattr('state', 'defined') | selectattr('sudo', 'defined') | selectattr('sudo') }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Thu hồi sudo
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/90-{{ item.name }}"
+    state: absent
+  loop: "{{ users_list | rejectattr('name', 'in', users_sudoers) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    users_sudoers: "{{ users_list | rejectattr('state', 'defined') | selectattr('sudo', 'defined') | selectattr('sudo') | map(attribute='name') | list }}"
+
+- name: Cứng hoá SSH
+  when: users_ssh_hardening
+  block:
+    - name: Có user sudo nào đăng nhập bằng key không
+      ansible.builtin.set_fact:
+        users_key_admins: >-
+          {{ users_list | rejectattr('state', 'defined') | selectattr('sudo', 'defined') | selectattr('sudo')
+             | selectattr('ssh_keys') | map(attribute='name') | list }}
+
+    - name: Cảnh báo khi chưa tắt được đăng nhập mật khẩu
+      ansible.builtin.debug:
+        msg: >-
+          Bỏ qua cứng hoá SSH: chưa có user sudo nào khai báo ssh_keys trong users_accounts.
+          Thêm một user sudo kèm key rồi chạy lại để tắt PasswordAuthentication.
+      when: users_key_admins | length == 0
+
+    # Ubuntu 24.04+ dùng ssh.socket: /run/sshd chỉ có khi ssh.service đã chạy, thiếu thì `sshd -t` lỗi
+    - name: Thư mục privilege separation cho sshd -t
+      ansible.builtin.file:
+        path: /run/sshd
+        state: directory
+        mode: "0755"
+      when: users_key_admins | length > 0
+
+    - name: Ghi sshd_config.d/60-hardening.conf
+      ansible.builtin.template:
+        src: sshd-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/60-hardening.conf
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      when: users_key_admins | length > 0
+      notify: Reload ssh

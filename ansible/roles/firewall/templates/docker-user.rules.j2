@@ -1,0 +1,14 @@
+*filter
+:DOCKER-USER - [0:0]
+-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+{% for iface in firewall_external_interfaces %}
+{% for p in firewall_docker_ports %}
+{% for src in p.from | default(['any']) %}
+-A DOCKER-USER -i {{ iface }} -p {{ p.proto | default('tcp') }} -m conntrack --ctorigdstport {{ p.port }} --ctdir ORIGINAL {{ '' if src == 'any' else '-s ' ~ src ~ ' ' }}-j RETURN
+{% endfor %}
+{% endfor %}
+-A DOCKER-USER -i {{ iface }} -m conntrack --ctstate NEW -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW DOCKER BLOCK] "
+-A DOCKER-USER -i {{ iface }} -j DROP
+{% endfor %}
+-A DOCKER-USER -j RETURN
+COMMIT

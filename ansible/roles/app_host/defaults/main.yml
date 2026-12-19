@@ -1,0 +1,7 @@
+app_dir: /opt/devops-sample-app
+app_user: deployer
+app_http_port: 8080
+app_postgres_db: app
+app_postgres_user: app
+# Để trống: tự sinh mật khẩu ngẫu nhiên lần đầu. File .env đã có thì KHÔNG ghi đè.
+app_postgres_password: ""

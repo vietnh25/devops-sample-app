@@ -1,0 +1,22 @@
+- name: Thư mục ứng dụng
+  ansible.builtin.file:
+    path: "{{ app_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "{{ '0700' if item in ['shared', 'backups'] else '0755' }}"
+  loop: ["", shared, releases, backups]
+
+- name: Tạo shared/.env (chỉ tạo lần đầu, giữ nguyên mật khẩu DB đang dùng)
+  ansible.builtin.copy:
+    dest: "{{ app_dir }}/shared/.env"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0600"
+    force: false
+    content: |
+      POSTGRES_DB={{ app_postgres_db }}
+      POSTGRES_USER={{ app_postgres_user }}
+      POSTGRES_PASSWORD={{ app_postgres_password or lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}
+      HTTP_PORT={{ app_http_port }}
+  no_log: true

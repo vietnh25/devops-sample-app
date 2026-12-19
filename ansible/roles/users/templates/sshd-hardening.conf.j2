@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin {{ 'prohibit-password' if users_ssh_allow_root else 'no' }}
+PubkeyAuthentication yes
+MaxAuthTries 4
+LoginGraceTime 30
+X11Forwarding no

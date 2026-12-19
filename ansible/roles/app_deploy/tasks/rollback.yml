@@ -1,0 +1,81 @@
+- name: Chọn bản rollback
+  ansible.builtin.set_fact:
+    _app_prev: "{{ _app_current }}"
+    _app_target: >-
+      {{ (app_rollback_to | resolve_release(_app_releases)) if app_rollback_to | length > 0
+         else (_app_history | previous_good(_app_current)) }}
+
+- name: Kiểm tra bản rollback
+  ansible.builtin.assert:
+    that:
+      - _app_target | length > 0
+      - _app_target != _app_prev
+      - _app_target in _app_releases
+    fail_msg: >-
+      {{ 'Không tìm thấy bản nào để rollback (xem action=status)' if _app_target | length == 0
+         else (_app_target ~ ' đang chạy rồi') if _app_target == _app_prev
+         else 'Release ' ~ _app_target ~ ' không còn trên máy (đã bị xoá), hãy deploy lại commit đó' }}
+    quiet: true
+
+- name: Thông báo bản rollback
+  ansible.builtin.debug:
+    msg: "Rollback {{ _app_prev or '<chưa có>' }} → {{ _app_target }}"
+
+- name: Backup DB trước khi rollback
+  ansible.builtin.include_tasks: backup.yml
+  vars:
+    _app_id: "{{ _app_prev }}"
+    _backup_label: "rollback-{{ _app_target }}"
+  when: _app_prev | length > 0
+
+- name: Kích hoạt bản rollback
+  block:
+    - name: "Kích hoạt {{ _app_target }}"
+      ansible.builtin.include_tasks: activate.yml
+      vars:
+        _app_id: "{{ _app_target }}"
+
+    # Chỉ đánh dấu bản hiện tại là "đã bị rollback" khi lùi về bản cũ hơn,
+    # để lần rollback tiếp theo không quay lại đúng bản lỗi đó
+    - name: Đánh dấu bản vừa rời là rolledback
+      ansible.builtin.include_tasks: record.yml
+      vars:
+        _rec_id: "{{ _app_prev }}"
+        _rec_action: rollback
+        _rec_result: rolledback
+      when: _app_prev | length > 0 and _app_history | older_than(_app_target, _app_prev)
+
+    - name: Ghi lịch sử
+      ansible.builtin.include_tasks: record.yml
+      vars:
+        _rec_id: "{{ _app_target }}"
+        _rec_action: rollback
+        _rec_result: ok
+  rescue:
+    - name: Ghi lịch sử (lỗi)
+      ansible.builtin.include_tasks: record.yml
+      vars:
+        _rec_id: "{{ _app_target }}"
+        _rec_action: rollback
+        _rec_result: failed
+
+    - name: Log container
+      ansible.builtin.include_tasks: logs.yml
+      vars:
+        _app_id: "{{ _app_target }}"
+
+    - name: "Khởi động lại {{ _app_prev }}"
+      when: _app_prev | length > 0
+      block:
+        - name: "Kích hoạt lại {{ _app_prev }}"
+          ansible.builtin.include_tasks: activate.yml
+          vars:
+            _app_id: "{{ _app_prev }}"
+      rescue:
+        - name: Không khôi phục được
+          ansible.builtin.fail:
+            msg: "Rollback về {{ _app_target }} lỗi và không khôi phục được {{ _app_prev }}, cần xử lý tay"
+
+    - name: Báo lỗi rollback
+      ansible.builtin.fail:
+        msg: "Rollback về {{ _app_target }} thất bại{{ ', vẫn chạy ' ~ _app_prev if _app_prev else '' }}"

@@ -1,0 +1,38 @@
+# Chạy release _app_id; lỗi ở bất kỳ bước nào thì task fail (để block/rescue phía trên xử lý)
+- name: "Docker compose up release {{ _app_id }}"
+  ansible.builtin.command:
+    # Image gắn tag theo SHA nên không đổi: chỉ pull khi máy chưa có
+    argv: >-
+      {{ _app_compose + ['up', '-d', '--pull', 'missing', '--no-build', '--remove-orphans',
+                         '--wait', '--wait-timeout', app_wait_timeout | string] }}
+  changed_when: true
+
+- name: Smoke test /actuator/health
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ _app_http_port }}/actuator/health"
+    return_content: true
+  register: _app_health
+  until: _app_health.status == 200 and '"UP"' in _app_health.content
+  retries: "{{ app_smoke_retries }}"
+  delay: "{{ app_smoke_delay }}"
+
+- name: Smoke test trang chủ
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ _app_http_port }}/"
+    return_content: true
+  register: _app_home
+  until: _app_home.status == 200 and 'id="root"' in _app_home.content
+  retries: "{{ app_smoke_retries }}"
+  delay: "{{ app_smoke_delay }}"
+
+- name: "Trỏ current tới release {{ _app_id }}"
+  ansible.builtin.file:
+    src: "releases/{{ _app_id }}"
+    dest: "{{ app_dir }}/current"
+    state: link
+    force: true
+    follow: false
+
+- name: Ghi nhớ bản đang chạy
+  ansible.builtin.set_fact:
+    _app_current: "{{ _app_id }}"
