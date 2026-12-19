@@ -1,0 +1,15 @@
+# Overlay cho cluster kind local: base + Secret DB sinh sẵn (chỉ dùng local).
+#   kubectl apply -k k8s/kind
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devops-sample-app
+resources:
+  - ../base
+secretGenerator:
+  - name: db-credentials
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - POSTGRES_DB=app
+      - POSTGRES_USER=app
+      - POSTGRES_PASSWORD=app_local_only

@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: ShellCheck scripts
         run: |
-          files=$(find deploy -name '*.sh' 2>/dev/null || true)
+          files=$(find deploy k8s -name '*.sh' 2>/dev/null || true)
           if [ -n "$files" ]; then shellcheck $files; else echo "Không có script nào"; fi
       - name: nginx -t
         run: |
@@ -52,6 +52,30 @@ jobs:
               cp /cfg/*.conf /etc/nginx/conf.d/ && rm -f /etc/nginx/conf.d/default.conf &&
               nginx -t'
           else echo "Chưa có cấu hình Nginx"; fi
+
+  k8s-kind:
+    name: k8s-kind
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Gateway config khớp docker/nginx/nginx.conf
+        run: diff -u docker/nginx/nginx.conf k8s/base/gateway-nginx.conf
+      - name: Cài kind
+        uses: helm/kind-action@v1
+        with:
+          install_only: true
+      - name: Dựng cluster kind + build + deploy
+        run: ./k8s/kind/up.sh
+      - name: Smoke test (gồm NetworkPolicy)
+        run: ./k8s/kind/smoke-test.sh
+      - name: Chẩn đoán khi lỗi
+        if: failure()
+        run: |
+          kubectl -n devops-sample-app get all,pvc,events -o wide || true
+          kubectl -n devops-sample-app logs -l app.kubernetes.io/part-of=devops-sample-app --all-containers --tail=100 --prefix || true
+      - name: Xoá cluster
+        if: always()
+        run: ./k8s/kind/down.sh
 
   docker:
     name: docker-build

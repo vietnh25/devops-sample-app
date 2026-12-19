@@ -1,0 +1,54 @@
+# Reverse proxy giống service "nginx" trong compose.yaml, cùng file cấu hình:
+#   / → frontend, /api/ → backend, chặn /actuator/* trừ health.
+# Dùng Nginx thay Ingress controller để không phụ thuộc ingress-nginx (đã ngừng bảo trì 3/2026)
+# và chạy giống nhau trên kind, k3d hay cluster thật.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels: { app.kubernetes.io/name: gateway }
+spec:
+  type: NodePort
+  selector: { app.kubernetes.io/name: gateway }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080           # kind map cổng này ra máy host (xem k8s/kind/cluster.yaml)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: { app.kubernetes.io/name: gateway }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: gateway }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: gateway }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:stable-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 64Mi }
+      volumes:
+        - name: config
+          configMap:
+            name: gateway-nginx
