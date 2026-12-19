@@ -1,4 +1,4 @@
-# React build phục vụ bằng nginx-unprivileged (cổng 8080, không chạy root)
+# React build phục vụ bằng nginx-unprivileged (cổng 8080, không chạy root), 2-4 pod (HPA)
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,7 +17,7 @@ metadata:
   name: frontend
   labels: { app.kubernetes.io/name: frontend }
 spec:
-  replicas: 2
+  # Không đặt replicas: HPA (autoscaling.yaml) quản lý số pod, apply lại không reset về 1 số cố định
   selector:
     matchLabels: { app.kubernetes.io/name: frontend }
   template:

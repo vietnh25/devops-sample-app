@@ -11,14 +11,9 @@ resources:
   - db.yaml
   - backend.yaml
   - frontend.yaml
-  - gateway.yaml
+  - ingress.yaml
+  - autoscaling.yaml
   - network-policy.yaml
-configMapGenerator:
-  # Bản sao của docker/nginx/nginx.conf (kustomize không đọc file ngoài thư mục này).
-  # CI (job k8s-kind) so sánh 2 file, lệch nhau là đỏ.
-  - name: gateway-nginx
-    files:
-      - default.conf=gateway-nginx.conf
 images:
   # Overlay đổi newName/newTag sang image GHCR khi deploy thật
   - name: devops-sample-app/backend

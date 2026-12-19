@@ -58,20 +58,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Gateway config khớp docker/nginx/nginx.conf
-        run: diff -u docker/nginx/nginx.conf k8s/base/gateway-nginx.conf
       - name: Cài kind
         uses: helm/kind-action@v1
         with:
           install_only: true
       - name: Dựng cluster kind + build + deploy
         run: ./k8s/kind/up.sh
-      - name: Smoke test (gồm NetworkPolicy)
+      - name: Smoke test (Ingress, HPA, NetworkPolicy)
         run: ./k8s/kind/smoke-test.sh
       - name: Chẩn đoán khi lỗi
         if: failure()
         run: |
-          kubectl -n devops-sample-app get all,pvc,events -o wide || true
+          kubectl -n devops-sample-app get all,ingress,hpa,pvc,events -o wide || true
+          kubectl -n traefik logs deploy/traefik --tail=50 || true
+          kubectl -n kube-system logs deploy/metrics-server --tail=50 || true
           kubectl -n devops-sample-app logs -l app.kubernetes.io/part-of=devops-sample-app --all-containers --tail=100 --prefix || true
       - name: Xoá cluster
         if: always()

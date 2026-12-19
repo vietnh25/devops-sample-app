@@ -27,7 +27,7 @@ docker compose down           # thêm -v để xoá luôn dữ liệu Postgres
 Schema DB do Flyway quản lý ở `src/main/resources/db/migration`.
 
 ## Chạy trên Kubernetes local (kind)
-Cluster 3 node trong Docker, backend/frontend 2 replica, Postgres StatefulSet + PVC → http://localhost:8081.
+Cluster 3 node trong Docker: Ingress Traefik, backend/frontend tự scale bằng HPA, Postgres StatefulSet + PVC → http://localhost:8081.
 ```bash
 ./k8s/kind/up.sh && ./k8s/kind/smoke-test.sh
 ./k8s/kind/down.sh

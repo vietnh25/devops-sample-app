@@ -1,4 +1,22 @@
-# PostgreSQL 18: StatefulSet 1 replica + PVC (dữ liệu giữ lại khi pod bị xoá)
+# PostgreSQL 18: StatefulSet 1 replica + PVC riêng cho từng pod (volumeClaimTemplates).
+# Pod có tên cố định db-0, PVC data-db-0 giữ lại cả khi xoá pod hay xoá StatefulSet.
+#
+# Service "db-headless" (clusterIP: None) là governing service của StatefulSet:
+# cho mỗi pod 1 DNS ổn định db-0.db-headless.devops-sample-app.svc.cluster.local
+# (cần khi sau này chạy primary/replica). App kết nối qua Service "db" bên dưới.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db-headless
+  labels: { app.kubernetes.io/name: db }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: db }
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,7 +35,7 @@ metadata:
   name: db
   labels: { app.kubernetes.io/name: db }
 spec:
-  serviceName: db
+  serviceName: db-headless
   replicas: 1
   selector:
     matchLabels: { app.kubernetes.io/name: db }
@@ -56,6 +74,9 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { memory: 512Mi }
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain     # xoá StatefulSet vẫn giữ dữ liệu
+    whenScaled: Retain
   volumeClaimTemplates:
     - metadata:
         name: data

@@ -36,6 +36,11 @@ fi
 log "Nạp image app vào các node"
 kind load docker-image --name "$CLUSTER_NAME" "${APP_IMAGES[@]}"
 
+log "Cài add-on: Traefik (Ingress controller) + metrics-server (cho HPA)"
+kubectl apply -k "$ROOT/k8s/kind/addons"
+kubectl -n traefik rollout status deployment/traefik --timeout=180s
+kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+
 log "Apply manifest (kustomize overlay k8s/kind)"
 existed=0
 kubectl -n "$NAMESPACE" get deployment/backend >/dev/null 2>&1 && existed=1
@@ -47,9 +52,9 @@ fi
 
 log "Chờ các workload sẵn sàng"
 kubectl -n "$NAMESPACE" rollout status statefulset/db --timeout=180s
-for d in backend frontend gateway; do
+for d in backend frontend; do
   kubectl -n "$NAMESPACE" rollout status "deployment/$d" --timeout=300s
 done
 
-kubectl -n "$NAMESPACE" get pods -o wide
+kubectl -n "$NAMESPACE" get pods,ingress,hpa -o wide
 log "Xong: http://localhost:8081  (API: http://localhost:8081/api/notes)"

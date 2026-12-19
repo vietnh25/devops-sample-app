@@ -1,4 +1,4 @@
-# Spring Boot API: 2 replica, probe theo actuator liveness/readiness.
+# Spring Boot API: 2-5 pod (HPA), probe theo actuator liveness/readiness.
 # Flyway chạy migration lúc khởi động; 2 pod cùng lên an toàn vì Flyway khoá bằng advisory lock của Postgres.
 apiVersion: v1
 kind: Service
@@ -18,7 +18,7 @@ metadata:
   name: backend
   labels: { app.kubernetes.io/name: backend }
 spec:
-  replicas: 2
+  # Không đặt replicas: HPA (autoscaling.yaml) quản lý số pod, apply lại không reset về 1 số cố định
   selector:
     matchLabels: { app.kubernetes.io/name: backend }
   strategy:
