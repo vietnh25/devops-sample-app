@@ -52,3 +52,28 @@ jobs:
               cp /cfg/*.conf /etc/nginx/conf.d/ && rm -f /etc/nginx/conf.d/default.conf &&
               nginx -t'
           else echo "Chưa có cấu hình Nginx"; fi
+
+  docker:
+    name: docker-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate compose.yaml
+        run: docker compose config -q
+      - name: Build images
+        run: docker compose build
+      - name: Smoke test full stack
+        run: |
+          docker compose up -d --wait
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/api/hello
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            -d '{"content":"ci smoke"}' http://localhost:8080/api/notes
+          curl -fsS http://localhost:8080/api/notes | grep -q 'ci smoke'
+          curl -fsS http://localhost:8080/actuator/health
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

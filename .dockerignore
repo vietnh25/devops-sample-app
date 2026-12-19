@@ -1,0 +1,16 @@
+target/
+.git/
+.github/
+.idea/
+.vscode/
+*.iml
+*.log
+.env
+deploy/
+Dockerfile
+.dockerignore
+README.md
+frontend/
+docker/
+compose.yaml
+.env.example
