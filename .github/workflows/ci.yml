@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: ShellCheck scripts
         run: |
-          files=$(find deploy k8s -name '*.sh' 2>/dev/null || true)
+          files=$(find deploy k8s .github/scripts -name '*.sh' 2>/dev/null || true)
           if [ -n "$files" ]; then shellcheck $files; else echo "Không có script nào"; fi
       - name: nginx -t
         run: |

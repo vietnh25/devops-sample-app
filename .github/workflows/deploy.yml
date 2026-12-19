@@ -1,4 +1,6 @@
-# Tự động deploy lên VM mỗi khi merge vào main; rollback bằng tay qua "Run workflow".
+# Deploy lên VM bằng docker compose, CHỈ chạy tay (Run workflow).
+# Từ khi chuyển sang GitOps, merge vào main không còn tự deploy lên VM: workflow Release
+# build image và cập nhật repo manifest, ArgoCD deploy lên Kubernetes (xem k8s/README.md).
 #
 # Luồng: build image backend/frontend → đẩy lên GHCR (tag = 12 ký tự đầu commit SHA)
 #        → SSH vào VM, upload release (compose.yaml + nginx.conf + release.env)
@@ -12,19 +14,13 @@
 name: Deploy
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - '.github/rulesets/**'
-      - '.github/dependabot.yml'
   workflow_dispatch:
     inputs:
       action:
         description: 'deploy = build & triển khai commit; rollback = quay về bản trước'
         type: choice
-        options: [rollback, deploy]
-        default: rollback
+        options: [deploy, rollback]
+        default: deploy
       version:
         description: 'SHA commit (tuỳ chọn). Rollback để trống = bản chạy tốt gần nhất; deploy để trống = HEAD của nhánh'
         required: false
@@ -41,7 +37,7 @@ concurrency:
 jobs:
   build:
     name: build-images
-    if: github.event_name == 'push' || inputs.action == 'deploy'
+    if: inputs.action == 'deploy'
     runs-on: ubuntu-latest
     permissions:
       contents: read

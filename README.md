@@ -35,6 +35,11 @@ Cluster 3 node trong Docker: Ingress Traefik, backend/frontend tự scale bằng
 App được cài bằng Helm chart [`charts/devops-sample-app`](charts/devops-sample-app/README.md) (values riêng cho dev và prod).
 Chi tiết, cách dùng k3d thay kind: [k8s/README.md](k8s/README.md).
 
+## Deploy (GitOps với ArgoCD)
+Merge vào `main` → workflow **Release** build image lên GHCR (tag = 12 ký tự đầu SHA) rồi chỉ commit tag mới vào repo manifest
+[`devops-sample-app-manifests`](https://github.com/vietnh25/devops-sample-app-manifests). ArgoCD trong cluster tự sync, CI không có quyền gì trên cluster.
+Rollback = chạy lại Release với SHA cũ, hoặc `git revert` trong repo manifest. Chi tiết: [k8s/README.md](k8s/README.md#deploy-lên-cluster-thật-bằng-gitops-argocd).
+
 ## Chạy local không dùng Docker
 ```bash
 mvn verify            # build + test (test dùng H2, không cần Postgres)
@@ -69,7 +74,7 @@ compose.yaml    stack nginx + frontend + backend + Postgres
 charts/         Helm chart của app (values-dev, values-prod)
 k8s/            cluster kind local: cấu hình, add-on, script
 deploy/         systemd, Nginx, logrotate, script vận hành
-.github/        CI, CODEOWNERS, PR template, Dependabot
+.github/        CI, Release (GitOps), CODEOWNERS, PR template, Dependabot
 ```
 
 ### Áp dụng ruleset

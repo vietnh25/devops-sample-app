@@ -54,6 +54,38 @@ So với `compose.yaml`:
 - Volume `db-data` → PVC của StatefulSet.
 - Chọn Traefik vì ingress-nginx đã ngừng bảo trì từ 3/2026, và k3s/k3d có sẵn Traefik nên chart dùng chung được.
 
+## Deploy lên cluster thật bằng GitOps (ArgoCD)
+Merge vào `main` **không** chạm vào cluster. Workflow [Release](../.github/workflows/release.yml) chỉ build image
+và sửa tag trong repo manifest [`devops-sample-app-manifests`](https://github.com/vietnh25/devops-sample-app-manifests);
+ArgoCD trong cluster thấy commit mới và tự sync.
+
+```
+merge main ─► Release: build-images ─► GHCR  backend|frontend:<sha12>
+                       update-manifest ─► repo manifest: apps/prod.yaml
+                                            targetRevision: <sha>   (chart ghim cùng commit)
+                                            backend/frontend.image.tag: <sha12>
+ArgoCD (trong cluster) ── poll Git 3 phút ──► helm template chart@<sha> + values-prod.yaml + envs/prod/values.yaml
+                                            ─► apply, prune, selfHeal
+```
+
+| | |
+|---|---|
+| CI cần gì | Secret Actions `MANIFEST_DEPLOY_KEY` (khoá SSH riêng; khoá public thêm vào repo manifest → Deploy keys, **tick Allow write access**). Không có kubeconfig, không SSH vào máy nào |
+| Biến tuỳ chọn | `MANIFEST_REPO` (mặc định `<owner>/devops-sample-app-manifests`), `GITOPS_ENVS` (mặc định `prod`) |
+| Rollback | Actions → Release → Run workflow, `version` = SHA cũ (image có sẵn thì không build lại); hoặc `git revert` commit deploy trong repo manifest |
+| Lịch sử deploy | `git log -- apps/prod.yaml` trong repo manifest |
+| Cài ArgoCD + bootstrap | Xem README của repo manifest |
+
+Tạo deploy key cho CI:
+```bash
+ssh-keygen -t ed25519 -N '' -C gha-manifest -f gha-manifest
+# repo manifest → Settings → Deploy keys → Add deploy key: dán gha-manifest.pub, tick "Allow write access"
+gh secret set MANIFEST_DEPLOY_KEY -R vietnh25/devops-sample-app < gha-manifest
+rm gha-manifest gha-manifest.pub
+```
+Script cập nhật tag: [`.github/scripts/gitops-set-version.sh`](../.github/scripts/gitops-set-version.sh) (chỉ sửa 3 giá trị, giữ comment).
+Workflow `Deploy` cũ (VM + docker compose) vẫn còn nhưng chỉ chạy tay.
+
 ## Dùng k3d thay kind
 k3s có sẵn Traefik, metrics-server, NetworkPolicy và local-path storage, nên không cần `kind/addons`:
 ```bash
