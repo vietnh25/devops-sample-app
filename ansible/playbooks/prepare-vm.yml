@@ -1,0 +1,19 @@
+# Chuẩn bị VM Ubuntu để chạy app: Docker, user (deployer + admin), firewall UFW, thư mục /opt/devops-sample-app.
+#   ansible-playbook playbooks/prepare-vm.yml            # tất cả
+#   ansible-playbook playbooks/prepare-vm.yml -t firewall # chỉ một phần (docker | users | firewall | app)
+- name: Chuẩn bị VM chạy devops-sample-app
+  hosts: app
+  become: true
+  pre_tasks:
+    - name: Chỉ hỗ trợ Ubuntu
+      ansible.builtin.assert:
+        that: ansible_facts['distribution'] == 'Ubuntu'
+        fail_msg: "Playbook viết cho Ubuntu (máy này: {{ ansible_facts['distribution'] }})"
+        quiet: true
+      tags: always
+  roles:
+    - { role: docker, tags: docker }
+    # users sau docker để nhóm docker đã tồn tại
+    - { role: users, tags: users }
+    - { role: firewall, tags: firewall }
+    - { role: app_host, tags: app }

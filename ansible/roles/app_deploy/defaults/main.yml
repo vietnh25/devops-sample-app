@@ -1,0 +1,32 @@
+# deploy:   upload release (compose.yaml + nginx.conf + release.env) rồi kích hoạt; lỗi thì tự quay về bản đang chạy
+# rollback: quay về app_rollback_to, để trống = bản chạy tốt gần nhất trước bản hiện tại
+# status:   in bản đang chạy, bản sẽ rollback về, lịch sử, container
+app_deploy_action: deploy
+
+app_dir: /opt/devops-sample-app
+app_compose_project: devops-sample-app
+
+# --- deploy ---
+app_release: ""             # id release, workflow dùng 12 ký tự đầu commit SHA
+app_backend_image: ""
+app_frontend_image: ""
+app_git_sha: ""
+# Thư mục chứa compose.yaml và docker/nginx/nginx.conf trên máy chạy Ansible (gốc repo)
+app_src_dir: "{{ playbook_dir }}/../.."
+
+# --- rollback ---
+app_rollback_to: ""         # id hoặc SHA ngắn
+
+# --- registry (để trống user = không đăng nhập) ---
+app_registry: ghcr.io
+app_registry_user: ""
+app_registry_password: ""
+
+app_wait_timeout: 180
+app_smoke_retries: 20
+app_smoke_delay: 3
+app_keep_releases: 10
+app_keep_backups: 10
+
+# Ghi trạng thái (markdown) ra file trên máy chạy Ansible, vd. cho GitHub step summary
+app_status_file: ""

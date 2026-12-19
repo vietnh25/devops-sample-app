@@ -1,12 +1,12 @@
 # Tự động deploy lên VM mỗi khi merge vào main; rollback bằng tay qua "Run workflow".
 #
 # Luồng: build image backend/frontend → đẩy lên GHCR (tag = 12 ký tự đầu commit SHA)
-#        → SSH vào VM, upload release (compose.yaml + nginx.conf + release.env)
-#        → deploy/scripts/deploy.sh deploy <sha>: backup DB, compose up --wait, smoke test,
-#          lỗi thì tự quay về bản đang chạy.
+#        → ansible-playbook ansible/playbooks/deploy.yml (role app_deploy, qua SSH):
+#          upload release (compose.yaml + nginx.conf + release.env), backup DB, compose up --wait,
+#          smoke test, lỗi thì tự quay về bản đang chạy.
 # Rollback: Actions → Deploy → Run workflow → action=rollback (để trống version = bản tốt trước đó).
 #
-# Cấu hình (Settings → Environments → production), chi tiết ở deploy/README.md:
+# Cấu hình (Settings → Environments → production), chi tiết ở deploy/README.md và ansible/README.md:
 #   secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
 #   variables (tuỳ chọn): DEPLOY_PORT, DEPLOY_APP_DIR, DEPLOY_RUNNER, APP_URL
 name: Deploy
@@ -114,7 +114,7 @@ jobs:
       RELEASE: ${{ needs.build.outputs.release }}
       APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/devops-sample-app' }}
     steps:
-      # Luôn lấy deploy.sh và compose.yaml từ đúng commit đã build
+      # Luôn lấy role Ansible và compose.yaml từ đúng commit đã build
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.action == 'deploy' && inputs.version || github.sha }}
@@ -138,7 +138,7 @@ jobs:
             echo "::error::version phải là SHA commit (7-40 ký tự hex)"; exit 1
           fi
 
-      - name: Cấu hình SSH
+      - name: Cấu hình SSH và inventory Ansible
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -162,55 +162,59 @@ jobs:
             ConnectTimeout 15
             ServerAliveInterval 30
           EOF
-          echo "SSH=ssh -F $d/config vm" >> "$GITHUB_ENV"
+          # Host "vm" lấy mọi thông số từ ssh config ở trên; token GHCR đọc từ biến môi trường lúc chạy
+          cat > "$d/inventory.yml" <<EOF
+          app:
+            hosts:
+              vm:
+                ansible_ssh_common_args: -F $d/config
+            vars:
+              app_dir: $APP_DIR
+              app_registry_user: "{{ lookup('ansible.builtin.env', 'GH_ACTOR') }}"
+              app_registry_password: "{{ lookup('ansible.builtin.env', 'GH_TOKEN') }}"
+          EOF
+          echo "INVENTORY=$d/inventory.yml" >> "$GITHUB_ENV"
 
-      - name: Upload deploy.sh lên VM
+      - name: Cài Ansible
         run: |
-          $SSH "mkdir -p '$APP_DIR/bin' '$APP_DIR/releases' '$APP_DIR/shared' && cat > '$APP_DIR/bin/deploy.sh' && chmod 755 '$APP_DIR/bin/deploy.sh'" \
-            < deploy/scripts/deploy.sh
+          # Runner self-hosted trên Ubuntu cần gói python3-venv
+          python3 -m venv "$RUNNER_TEMP/ansible-venv"
+          "$RUNNER_TEMP/ansible-venv/bin/pip" install -q 'ansible-core>=2.18,<2.23'
+          echo "$RUNNER_TEMP/ansible-venv/bin" >> "$GITHUB_PATH"
 
-      - name: Upload release ${{ env.RELEASE }}
-        if: env.ACTION == 'deploy'
-        run: |
-          repo="${GITHUB_REPOSITORY,,}"
-          rel="$RUNNER_TEMP/release/$RELEASE"
-          mkdir -p "$rel/docker/nginx"
-          cp compose.yaml "$rel/"
-          cp docker/nginx/nginx.conf "$rel/docker/nginx/"
-          {
-            echo "BACKEND_IMAGE=ghcr.io/$repo/backend:$RELEASE"
-            echo "FRONTEND_IMAGE=ghcr.io/$repo/frontend:$RELEASE"
-            echo "GIT_SHA=$(git rev-parse HEAD)"
-          } > "$rel/release.env"
-          tar -C "$RUNNER_TEMP/release" -czf - "$RELEASE" | $SSH "tar -xzf - -C '$APP_DIR/releases'"
-
-      - name: Đăng nhập GHCR trên VM (token hết hạn khi job xong)
+      - name: ${{ env.ACTION == 'rollback' && 'Rollback' || 'Deploy' }} bằng Ansible
+        working-directory: ansible
         env:
+          # VM kéo image GHCR bằng token tạm của job; role logout khi xong, token hết hạn khi job kết thúc
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_ACTOR: ${{ github.actor }}
-        run: printf '%s' "$GH_TOKEN" | $SSH "docker login ghcr.io -u '$GH_ACTOR' --password-stdin"
-
-      - name: ${{ env.ACTION == 'rollback' && 'Rollback' || 'Deploy' }}
         run: |
+          repo="${GITHUB_REPOSITORY,,}"
           if [ "$ACTION" = deploy ]; then
-            $SSH "APP_DIR='$APP_DIR' '$APP_DIR/bin/deploy.sh' deploy '$RELEASE'"
+            ansible-playbook -i "$INVENTORY" playbooks/deploy.yml \
+              -e app_deploy_action=deploy \
+              -e "app_release=$RELEASE" \
+              -e "app_backend_image=ghcr.io/$repo/backend:$RELEASE" \
+              -e "app_frontend_image=ghcr.io/$repo/frontend:$RELEASE" \
+              -e "app_git_sha=$(git rev-parse HEAD)"
           else
-            $SSH "APP_DIR='$APP_DIR' '$APP_DIR/bin/deploy.sh' rollback $VERSION"
+            ansible-playbook -i "$INVENTORY" playbooks/deploy.yml \
+              -e app_deploy_action=rollback \
+              -e "app_rollback_to=$VERSION"
           fi
 
       - name: Trạng thái sau khi chạy
         if: always()
+        working-directory: ansible
         run: |
-          [ -n "${SSH:-}" ] || exit 0
+          [ -n "${INVENTORY:-}" ] && command -v ansible-playbook >/dev/null || exit 0
+          ansible-playbook -i "$INVENTORY" playbooks/deploy.yml \
+            -e app_deploy_action=status -e "app_status_file=$RUNNER_TEMP/status.md" || true
           {
             echo "### ${ACTION^} trên VM"
-            echo '~~~'
-            $SSH "APP_DIR='$APP_DIR' '$APP_DIR/bin/deploy.sh' status" 2>&1 || true
-            echo '~~~'
+            cat "$RUNNER_TEMP/status.md" 2>/dev/null || echo "Không đọc được trạng thái"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Đăng xuất GHCR, xoá khoá SSH
+      - name: Xoá khoá SSH
         if: always()
-        run: |
-          [ -z "${SSH:-}" ] || $SSH "docker logout ghcr.io" || true
-          rm -rf "$RUNNER_TEMP/ssh"
+        run: rm -rf "$RUNNER_TEMP/ssh"

@@ -1,0 +1,15 @@
+# Ghi một dòng vào history.log: _rec_id _rec_action _rec_result
+- name: "Ghi lịch sử {{ _rec_id }}"
+  ansible.builtin.shell: >-
+    printf '%s %s %s %s\n' "$(date -u '+%FT%TZ')" {{ _rec_id | quote }} {{ _rec_action | quote }} {{ _rec_result | quote }}
+    >> {{ _app_history_file | quote }}
+  changed_when: true
+
+- name: Đọc lại history.log
+  ansible.builtin.slurp:
+    src: "{{ _app_history_file }}"
+  register: _app_history_raw
+
+- name: Cập nhật history trong bộ nhớ
+  ansible.builtin.set_fact:
+    _app_history: "{{ _app_history_raw.content | b64decode }}"

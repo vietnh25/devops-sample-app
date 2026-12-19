@@ -18,28 +18,23 @@ Health check: đặt `SLACK_WEBHOOK_URL` hoặc `TELEGRAM_BOT_TOKEN` + `TELEGRAM
 ## Tự động deploy khi merge vào main (docker compose + GHCR)
 
 Workflow `.github/workflows/deploy.yml`: mỗi lần merge vào `main` sẽ build image backend/frontend,
-đẩy lên GHCR với tag = 12 ký tự đầu của commit SHA, rồi SSH vào VM chạy `deploy/scripts/deploy.sh`.
-Script backup DB, chạy `docker compose up --wait`, smoke test qua Nginx; nếu bản mới lỗi thì
-**tự quay về bản đang chạy** và job báo đỏ.
+đẩy lên GHCR với tag = 12 ký tự đầu của commit SHA, rồi chạy **Ansible** (`ansible/playbooks/deploy.yml`,
+role `app_deploy`) qua SSH vào VM: upload release, backup DB, `docker compose up --wait`, smoke test qua
+Nginx; nếu bản mới lỗi thì **tự quay về bản đang chạy** và job báo đỏ. Chi tiết role: [ansible/README.md](../ansible/README.md).
 
 ### Chuẩn bị VM (một lần)
 
-```bash
-# Docker Engine + compose plugin đã cài (xem skill lab-load-balancer/install-docker.sh)
-sudo useradd -m -s /bin/bash deployer && sudo usermod -aG docker deployer
-sudo mkdir -p /opt/devops-sample-app/shared && sudo chown -R deployer: /opt/devops-sample-app
-sudo -u deployer tee /opt/devops-sample-app/shared/.env >/dev/null <<'ENV'
-POSTGRES_DB=app
-POSTGRES_USER=app
-POSTGRES_PASSWORD=<mật-khẩu-mạnh>
-HTTP_PORT=8080
-ENV
-sudo chmod 600 /opt/devops-sample-app/shared/.env
+Dùng playbook `ansible/playbooks/prepare-vm.yml`: cài Docker, tạo user `deployer` (nhóm docker) kèm khoá SSH,
+bật UFW, tạo `/opt/devops-sample-app/shared/.env` với mật khẩu DB ngẫu nhiên.
 
+```bash
 # Khoá SSH riêng cho GitHub Actions
 ssh-keygen -t ed25519 -N '' -C github-deploy -f deploy_key
-sudo -u deployer mkdir -p ~deployer/.ssh
-cat deploy_key.pub | sudo -u deployer tee -a ~deployer/.ssh/authorized_keys
+
+cd ansible
+cp inventory/hosts.example.yml inventory/hosts.yml        # sửa IP VM, user sudo
+DEPLOYER_PUBKEY="$(cat ../deploy_key.pub)" ansible-playbook playbooks/prepare-vm.yml
+
 ssh-keyscan -p 22 <IP-hoặc-domain-VM>   # → giá trị DEPLOY_KNOWN_HOSTS
 ```
 
@@ -61,6 +56,7 @@ Settings → Environments → tạo `production` (có thể bật *Required revi
 Runner của GitHub không vào được IP LAN. Với VM lab nội bộ, cài
 [self-hosted runner](https://docs.github.com/actions/hosting-your-own-runners) trên VM (hoặc một máy cùng mạng)
 rồi đặt `DEPLOY_RUNNER=self-hosted`; `DEPLOY_HOST` khi đó có thể là `127.0.0.1`.
+Runner self-hosted cần `python3-venv` (`sudo apt install python3-venv`) để job cài Ansible.
 
 Image trên GHCR được VM kéo bằng token tạm của chính job (không cần PAT), token hết hạn khi job xong.
 
@@ -68,13 +64,14 @@ Image trên GHCR được VM kéo bằng token tạm của chính job (không c�
 
 - **Trên GitHub:** Actions → *Deploy* → *Run workflow* → `action = rollback`.
   Để trống `version` = về bản chạy tốt gần nhất trước bản hiện tại; hoặc điền SHA (ngắn cũng được).
-- **Trên VM:** `/opt/devops-sample-app/bin/deploy.sh rollback [sha]`
+- **Từ máy có Ansible:** `ansible-playbook playbooks/deploy.yml -e app_deploy_action=rollback [-e app_rollback_to=<sha>]`
+  (chạy trong thư mục `ansible/`, inventory trỏ tới VM với user `deployer`).
 - Deploy lại một commit cũ đã bị xoá khỏi VM (chỉ giữ 10 release): *Run workflow* → `action = deploy`, `version = <sha>`.
-- Xem trạng thái: `deploy.sh status` (bản đang chạy, bản sẽ rollback về, lịch sử, container).
+- Xem trạng thái: `-e app_deploy_action=status` (bản đang chạy, bản sẽ rollback về, lịch sử, container); workflow cũng ghi vào Summary của job.
 
 Lưu ý DB: Flyway chỉ chạy migration tiến. Bản cũ vẫn chạy được trên schema mới nếu migration
 chỉ *thêm* (cột/bảng mới); migration xoá/đổi tên cột thì rollback app chưa đủ, phải khôi phục từ
 `/opt/devops-sample-app/backups/*.sql.gz` (tạo tự động trước mỗi lần deploy/rollback).
 
-Kiểm thử cục bộ toàn bộ kịch bản (cần Docker và image đã build): `deploy/scripts/test-deploy-rollback.sh`.
+Kiểm thử cục bộ toàn bộ kịch bản (cần Docker, ansible-core và image đã build): `ansible/tests/test-deploy-rollback.sh`.
 CI chạy script này trong job `docker-build`.

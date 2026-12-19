@@ -1,0 +1,77 @@
+- name: Gỡ các gói Docker cũ/xung đột
+  ansible.builtin.apt:
+    name: "{{ docker_conflicting_packages[docker_install_method] }}"
+    state: absent
+
+- name: Cài từ repo chính thức của Docker
+  when: docker_install_method == 'official'
+  block:
+    - name: Gói phụ trợ
+      ansible.builtin.apt:
+        name: [ca-certificates, curl]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Thư mục keyrings
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: GPG key của Docker
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Repo apt docker.sources
+      ansible.builtin.template:
+        src: docker.sources.j2
+        dest: /etc/apt/sources.list.d/docker.sources
+        mode: "0644"
+      register: docker_repo
+
+    - name: Cài docker-ce + compose plugin
+      ansible.builtin.apt:
+        name: "{{ docker_official_packages }}"
+        update_cache: "{{ docker_repo is changed }}"
+        state: present
+
+- name: Cài Docker từ kho Ubuntu
+  when: docker_install_method == 'distro'
+  ansible.builtin.apt:
+    name: "{{ docker_distro_packages }}"
+    update_cache: true
+    cache_valid_time: 3600
+    state: present
+
+- name: Thư mục /etc/docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Ghi /etc/docker/daemon.json
+  ansible.builtin.copy:
+    content: "{{ docker_daemon_options | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+  notify: Restart docker
+
+- name: Bật Docker khi khởi động
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Áp dụng daemon.json ngay (trước khi role khác dùng Docker)
+  ansible.builtin.meta: flush_handlers
+
+- name: Kiểm tra docker compose
+  ansible.builtin.command: docker compose version --short
+  register: docker_compose_version
+  changed_when: false
+
+- name: Phiên bản
+  ansible.builtin.debug:
+    msg: "Docker Compose {{ docker_compose_version.stdout }}"

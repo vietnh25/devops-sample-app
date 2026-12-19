@@ -1,0 +1,11 @@
+# Deploy / rollback / xem trạng thái app trên VM (chạy bằng user deployer, không cần sudo).
+#   ansible-playbook playbooks/deploy.yml -e app_release=<id> -e app_backend_image=... -e app_frontend_image=...
+#   ansible-playbook playbooks/deploy.yml -e app_deploy_action=rollback [-e app_rollback_to=<sha>]
+#   ansible-playbook playbooks/deploy.yml -e app_deploy_action=status
+- name: Deploy, rollback hoặc xem trạng thái devops-sample-app
+  hosts: app
+  become: false
+  gather_facts: false
+  serial: 1
+  roles:
+    - app_deploy

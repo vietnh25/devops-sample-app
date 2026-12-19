@@ -1,0 +1,45 @@
+- name: Đọc release.env của bản đang chạy
+  ansible.builtin.slurp:
+    src: "{{ app_dir }}/releases/{{ _app_current }}/release.env"
+  register: _app_status_env
+  when: _app_current | length > 0
+  failed_when: false
+
+- name: Container
+  ansible.builtin.command:
+    argv: "{{ _app_compose + ['ps', '--format', 'table {{.Service}}\t{{.Image}}\t{{.Status}}'] }}"
+  vars:
+    _app_id: "{{ _app_current }}"
+  register: _app_status_ps
+  when: _app_current | length > 0
+  changed_when: false
+  failed_when: false
+
+- name: Tổng hợp
+  ansible.builtin.set_fact:
+    _app_status_text: |
+      Đang chạy: {{ _app_current or '<chưa có>' }}
+      {% if _app_status_env.content is defined %}
+      {{ _app_status_env.content | b64decode | indent(2, true) }}
+      {% endif %}
+      Bản sẽ rollback về: {{ _app_history | previous_good(_app_current) or '<không có>' }}
+      Release trên máy: {{ _app_releases | join(', ') or '<không có>' }}
+      Lịch sử gần đây:
+      {% for line in (_app_history.splitlines())[-10:] %}
+        {{ line }}
+      {% endfor %}
+      {% if _app_status_ps.stdout is defined %}
+      {{ _app_status_ps.stdout }}
+      {% endif %}
+
+- name: Trạng thái
+  ansible.builtin.debug:
+    msg: "{{ _app_status_text.splitlines() }}"
+
+- name: Ghi trạng thái ra file trên máy chạy Ansible
+  ansible.builtin.copy:
+    dest: "{{ app_status_file }}"
+    content: "~~~\n{{ _app_status_text }}~~~\n"
+    mode: "0644"
+  delegate_to: localhost
+  when: app_status_file | length > 0

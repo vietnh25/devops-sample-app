@@ -1,0 +1,13 @@
+- name: Danh sách release
+  ansible.builtin.find:
+    paths: "{{ app_dir }}/releases"
+    file_type: directory
+  register: _app_prune_found
+
+- name: Xoá release cũ, không xoá bản đang chạy
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ (_app_prune_found.files | sort(attribute='mtime', reverse=true) | map(attribute='path') | list)[app_keep_releases | int :]
+       | reject('equalto', app_dir ~ '/releases/' ~ _app_current) | list }}

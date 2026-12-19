@@ -1,0 +1,44 @@
+# pg_dump DB của release đang chạy (_app_id) trước khi chuyển release; _backup_label: tên gợi nhớ
+- name: Service đang chạy
+  ansible.builtin.command:
+    argv: "{{ _app_compose + ['ps', '--status', 'running', '--services'] }}"
+  register: _app_running
+  changed_when: false
+  failed_when: false
+
+- name: Backup DB
+  when: "'db' in _app_running.stdout_lines | default([])"
+  block:
+    - name: Thư mục backups
+      ansible.builtin.file:
+        path: "{{ app_dir }}/backups"
+        state: directory
+        mode: "0700"
+
+    - name: Pg_dump ra backups/*.sql.gz
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          f={{ (app_dir ~ '/backups/') | quote }}"$(date -u '+%Y%m%dT%H%M%SZ')"-before-{{ _backup_label | quote }}.sql.gz;
+          {{ _app_compose | map('quote') | join(' ') }} exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+          | gzip > "$f" && echo "$f"
+        executable: /bin/bash
+      register: _app_backup
+      changed_when: true
+
+    - name: Các bản backup
+      ansible.builtin.find:
+        paths: "{{ app_dir }}/backups"
+        patterns: "*.sql.gz"
+      register: _app_backups
+
+    - name: Xoá backup cũ (giữ {{ app_keep_backups }})
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ (_app_backups.files | sort(attribute='mtime', reverse=true) | map(attribute='path') | list)[app_keep_backups | int :] }}"
+
+- name: Bỏ qua backup
+  ansible.builtin.debug:
+    msg: DB chưa chạy, bỏ qua backup
+  when: "'db' not in _app_running.stdout_lines | default([])"

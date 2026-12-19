@@ -1,0 +1,8 @@
+# Lệnh docker compose cho release _app_id (biến lazy: đặt _app_id ở task gọi)
+_app_release_dir: "{{ app_dir }}/releases/{{ _app_id }}"
+_app_compose: >-
+  {{ ['docker', 'compose', '-p', app_compose_project,
+      '--project-directory', _app_release_dir, '-f', _app_release_dir ~ '/compose.yaml']
+     + (['--env-file', app_dir ~ '/shared/.env'] if _app_has_shared_env else [])
+     + ['--env-file', _app_release_dir ~ '/release.env'] }}
+_app_history_file: "{{ app_dir }}/history.log"

@@ -1,0 +1,54 @@
+- name: Cài UFW
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Mở SSH trước khi bật UFW để không tự khoá mình
+- name: SSH
+  community.general.ufw:
+    rule: "{{ 'limit' if item == 'any' else 'allow' }}"
+    port: "{{ firewall_ssh_port | string }}"
+    proto: tcp
+    from_ip: "{{ item }}"
+    comment: ssh
+  loop: "{{ firewall_ssh_from }}"
+
+- name: Cổng dịch vụ trên host
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.0.port | string }}"
+    proto: "{{ item.0.proto | default('tcp') }}"
+    from_ip: "{{ item.1 }}"
+    comment: "{{ item.0.comment | default(omit) }}"
+  loop: "{{ firewall_allow | subelements('from', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.port }}/{{ item.0.proto | default('tcp') }} từ {{ item.1 }}"
+
+- name: Chặn cổng Docker ở DOCKER-USER (/etc/ufw/after.rules)
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark} ANSIBLE DOCKER-USER"
+    block: "{{ lookup('ansible.builtin.template', 'docker-user.rules.j2') }}"
+    state: "{{ 'present' if firewall_docker_filter else 'absent' }}"
+  notify: Reload ufw
+
+- name: Mặc định chặn vào, cho ra
+  community.general.ufw:
+    default: "{{ item.policy }}"
+    direction: "{{ item.direction }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Log
+  community.general.ufw:
+    logging: "{{ firewall_logging }}"
+
+- name: Bật UFW
+  community.general.ufw:
+    state: enabled
+
+- name: Áp dụng ngay
+  ansible.builtin.meta: flush_handlers
