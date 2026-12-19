@@ -55,15 +55,24 @@ jobs:
 
   k8s-kind:
     name: k8s-kind
+    # Dùng lại image job docker-build vừa build: không build backend lần 2,
+    # tránh Maven Central trả 429 khi 2 job cùng tải dependency một lúc
+    needs: docker
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Tải image từ job docker-build
+        uses: actions/download-artifact@v4
+        with:
+          name: app-images
+      - name: Nạp image vào Docker
+        run: docker load -i app-images.tar
       - name: Cài kind
         uses: helm/kind-action@v1
         with:
           install_only: true
-      - name: Dựng cluster kind + build + deploy
-        run: ./k8s/kind/up.sh
+      - name: Dựng cluster kind + deploy
+        run: SKIP_BUILD=1 ./k8s/kind/up.sh
       - name: Smoke test (Ingress, HPA, NetworkPolicy)
         run: ./k8s/kind/smoke-test.sh
       - name: Chẩn đoán khi lỗi
@@ -101,6 +110,14 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+      - name: Lưu image cho job k8s-kind
+        run: docker save devops-sample-app/backend:local devops-sample-app/frontend:local -o app-images.tar
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-images
+          path: app-images.tar
+          retention-days: 1
       # Dùng lại image vừa build: deploy A → B → rollback → bản lỗi tự quay về → rollback chỉ định
       - name: Test deploy & rollback (deploy/scripts/deploy.sh)
         run: deploy/scripts/test-deploy-rollback.sh
