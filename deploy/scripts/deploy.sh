@@ -83,6 +83,8 @@ backup_db() {
   local file
   file="$APP_DIR/backups/$(date -u '+%Y%m%dT%H%M%SZ')-before-$label.sql.gz"
   log "Backup DB → $file"
+  # $POSTGRES_* phải expand bên trong container db, không phải trên VM
+  # shellcheck disable=SC2016
   compose "$cur" exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' | gzip > "$file"
   # shellcheck disable=SC2012
   ls -1t "$APP_DIR"/backups/*.sql.gz 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
