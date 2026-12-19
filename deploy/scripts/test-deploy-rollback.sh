@@ -8,6 +8,8 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DEPLOY="$ROOT/deploy/scripts/deploy.sh"
 export APP_DIR="${APP_DIR:-$(mktemp -d)}"
 export WAIT_TIMEOUT=90
+# Project compose riêng: không bao giờ đụng tới stack/volume thật nếu lỡ chạy trên VM
+export COMPOSE_PROJECT=deploy-rollback-test
 PORT="${HTTP_PORT:-18080}"
 
 step() { printf '\n==== %s ====\n' "$*"; }
@@ -16,9 +18,10 @@ current() { basename "$(readlink "$APP_DIR/current")"; }
 expect_current() { [ "$(current)" = "$1" ] || fail "mong đợi current=$1, thực tế=$(current)"; echo "OK current=$1"; }
 
 cleanup() {
-  docker compose -p devops-sample-app down -v --remove-orphans >/dev/null 2>&1 || true
+  docker compose -p "$COMPOSE_PROJECT" down -v --remove-orphans >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+cleanup   # bắt đầu từ trạng thái sạch (xoá volume DB cũ của project cùng tên)
 
 mkdir -p "$APP_DIR/shared"
 printf 'POSTGRES_DB=app\nPOSTGRES_USER=app\nPOSTGRES_PASSWORD=test-only\nHTTP_PORT=%s\n' "$PORT" > "$APP_DIR/shared/.env"
@@ -53,12 +56,12 @@ curl -fsS -X POST -H 'Content-Type: application/json' -d '{"content":"tu ban A"}
 step "2. Deploy B"
 "$DEPLOY" deploy rel-b
 expect_current rel-b
-[ "$(docker inspect -f '{{.Config.Image}}' devops-sample-app-backend-1)" = test/backend:b ] || fail "backend không chạy image B"
+[ "$(docker inspect -f '{{.Config.Image}}' "$COMPOSE_PROJECT-backend-1")" = test/backend:b ] || fail "backend không chạy image B"
 
 step "3. Rollback (không chỉ định) → về A"
 "$DEPLOY" rollback
 expect_current rel-a
-[ "$(docker inspect -f '{{.Config.Image}}' devops-sample-app-backend-1)" = test/backend:a ] || fail "backend không chạy image A"
+[ "$(docker inspect -f '{{.Config.Image}}' "$COMPOSE_PROJECT-backend-1")" = test/backend:a ] || fail "backend không chạy image A"
 grep -q 'tu ban A' <<< "$(curl -fsS "http://127.0.0.1:$PORT/api/notes")" || fail "mất dữ liệu sau rollback"
 echo "OK dữ liệu DB còn nguyên"
 
@@ -71,6 +74,10 @@ echo "OK app vẫn UP"
 step "5. Rollback có chỉ định → B"
 "$DEPLOY" rollback rel-b
 expect_current rel-b
+
+prev=$("$DEPLOY" status | sed -n 's/^Bản sẽ rollback về: //p')
+[ "$prev" = rel-a ] || fail "sau khi tiến lại B, bản rollback kế tiếp phải là A (thực tế: $prev)"
+echo "OK bản rollback kế tiếp = rel-a"
 
 step "6. Rollback về chính bản đang chạy phải bị từ chối"
 if "$DEPLOY" rollback rel-b; then fail "rollback về chính nó lại thành công"; fi

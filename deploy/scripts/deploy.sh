@@ -63,6 +63,14 @@ previous_good() {
     }' "$HISTORY"
 }
 
+# 0 nếu release $1 được deploy lần đầu trước release $2 (tức là "lùi về bản cũ hơn")
+older_than() {
+  [ -f "$HISTORY" ] || return 1
+  awk -v a="$1" -v b="$2" '
+    $3 == "deploy" && !($2 in first) { first[$2] = NR }
+    END { exit !((a in first) && (b in first) && first[a] < first[b]) }' "$HISTORY"
+}
+
 backup_db() {
   local cur="$1" label="$2"
   [ -n "$cur" ] || return 0
@@ -163,7 +171,9 @@ cmd_rollback() {
   log "Rollback $cur → $target"
   backup_db "$cur" "rollback-$target"
   if activate "$target"; then
-    [ -n "$cur" ] && record "$cur" rollback rolledback
+    # Chỉ đánh dấu bản hiện tại là "đã bị rollback" khi lùi về bản cũ hơn,
+    # để lần rollback tiếp theo không quay lại đúng bản lỗi đó
+    if [ -n "$cur" ] && older_than "$target" "$cur"; then record "$cur" rollback rolledback; fi
     record "$target" rollback ok
     log "Rollback về $target thành công"
     return 0
