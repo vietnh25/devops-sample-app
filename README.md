@@ -32,6 +32,7 @@ Cluster 3 node trong Docker: Ingress Traefik, backend/frontend tự scale bằng
 ./k8s/kind/up.sh && ./k8s/kind/smoke-test.sh
 ./k8s/kind/down.sh
 ```
+App được cài bằng Helm chart [`charts/devops-sample-app`](charts/devops-sample-app/README.md) (values riêng cho dev và prod).
 Chi tiết, cách dùng k3d thay kind: [k8s/README.md](k8s/README.md).
 
 ## Chạy local không dùng Docker
@@ -65,7 +66,8 @@ src/            app Spring Boot (Java 21) + Flyway migration
 frontend/       app React (Vite) + Dockerfile
 docker/         cấu hình Nginx reverse proxy cho docker compose
 compose.yaml    stack nginx + frontend + backend + Postgres
-k8s/            manifest Kubernetes (kustomize) + cluster kind local
+charts/         Helm chart của app (values-dev, values-prod)
+k8s/            cluster kind local: cấu hình, add-on, script
 deploy/         systemd, Nginx, logrotate, script vận hành
 .github/        CI, CODEOWNERS, PR template, Dependabot
 ```

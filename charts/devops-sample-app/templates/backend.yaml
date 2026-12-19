@@ -1,0 +1,78 @@
+{{- $fullname := include "app.fullname" . }}
+{{- $sel := include "app.selectorLabels" (dict "ctx" . "component" "backend") }}
+{{- $v := .Values.backend }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-backend
+  labels: {{- include "app.labels" . | nindent 4 }}
+    {{- $sel | nindent 4 }}
+spec:
+  selector: {{- $sel | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-backend
+  labels: {{- include "app.labels" . | nindent 4 }}
+    {{- $sel | nindent 4 }}
+spec:
+  {{- if not $v.autoscaling.enabled }}
+  replicas: {{ $v.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels: {{- $sel | nindent 6 }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: {{- include "app.labels" . | nindent 8 }}
+        {{- $sel | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "app.podSecurityContext" (dict "uid" 10001) | nindent 8 }}
+      {{- include "app.scheduling" (dict "ctx" . "component" "backend" "values" $v) | nindent 6 }}
+      initContainers:
+        # Chờ DB nhận kết nối rồi mới chạy app. Cần -U: uid 10001 không có trong /etc/passwd.
+        - name: wait-for-db
+          image: {{ include "app.image" (dict "ctx" . "image" .Values.postgresql.image) }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command: ["sh", "-c", "until pg_isready -h {{ include "app.dbHost" . }} -p {{ include "app.dbPort" . }} -U probe -t 2; do echo 'chờ db...'; sleep 2; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          securityContext: {{- include "app.containerSecurityContext" . | nindent 12 }}
+      containers:
+        - name: backend
+          image: {{ include "app.image" (dict "ctx" . "image" $v.image "requireTag" .Values.requireImageTag) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: {{ printf "jdbc:postgresql://%s:%s/%s" (include "app.dbHost" .) (include "app.dbPort" .) .Values.database.name | quote }}
+            - { name: SPRING_DATASOURCE_USERNAME, value: {{ .Values.database.username | quote }} }
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "app.dbSecretName" . }}, key: POSTGRES_PASSWORD } }
+            - { name: JAVA_TOOL_OPTIONS, value: {{ $v.javaOpts | quote }} }
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36      # tối đa 3 phút cho JVM + Flyway
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          securityContext: {{- include "app.containerSecurityContext" . | nindent 12 }}

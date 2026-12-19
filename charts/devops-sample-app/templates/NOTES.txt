@@ -1,0 +1,8 @@
+{{ include "app.fullname" . }} đã được cài vào namespace {{ .Release.Namespace }}.
+
+Xem trạng thái:
+  kubectl -n {{ .Release.Namespace }} get pods,ingress,hpa,pvc -l app.kubernetes.io/instance={{ .Release.Name }}
+{{- if .Values.ingress.enabled }}
+
+Mở app: {{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ default "<địa chỉ Ingress controller>" .Values.ingress.host }}/
+{{- end }}

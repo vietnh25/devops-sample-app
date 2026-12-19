@@ -67,11 +67,23 @@ jobs:
           name: app-images
       - name: Nạp image vào Docker
         run: docker load -i app-images.tar
+      - name: Cài helm
+        uses: azure/setup-helm@v4
+      - name: helm lint (dev + prod)
+        run: |
+          C=charts/devops-sample-app
+          helm lint --strict $C -f $C/values-dev.yaml
+          helm lint --strict $C -f $C/values-prod.yaml --set backend.image.tag=ci --set frontend.image.tag=ci
+          helm template t $C -f $C/values-prod.yaml --set backend.image.tag=ci --set frontend.image.tag=ci > /dev/null
+          # prod quên truyền tag image phải bị chặn
+          if helm template t $C -f $C/values-prod.yaml > /dev/null 2>&1; then
+            echo "values-prod.yaml phải báo lỗi khi thiếu image tag"; exit 1
+          fi
       - name: Cài kind
         uses: helm/kind-action@v1
         with:
           install_only: true
-      - name: Dựng cluster kind + deploy
+      - name: Dựng cluster kind + helm install (values-dev)
         run: SKIP_BUILD=1 ./k8s/kind/up.sh
       - name: Smoke test (Ingress, HPA, NetworkPolicy)
         run: ./k8s/kind/smoke-test.sh

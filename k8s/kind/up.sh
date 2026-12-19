@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dựng cluster kind và deploy cả stack: ./k8s/kind/up.sh  →  http://localhost:8081
+# Dựng cluster kind, cài add-on rồi cài app bằng Helm chart (values-dev): ./k8s/kind/up.sh  →  http://localhost:8081
 # Chạy lại nhiều lần được: cluster đã có thì giữ nguyên, chỉ build + load image + apply lại.
 # Biến môi trường:
 #   SKIP_BUILD=1   dùng image devops-sample-app/{backend,frontend}:local đã có sẵn, không build lại
@@ -9,12 +9,14 @@ set -euo pipefail
 
 CLUSTER_NAME="${CLUSTER_NAME:-devops-sample-app}"
 NAMESPACE=devops-sample-app
+RELEASE=devops-sample-app
+CHART_DIR=charts/devops-sample-app
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP_IMAGES=(devops-sample-app/backend:local devops-sample-app/frontend:local)
 
 log() { printf '\n==> %s\n' "$*"; }
 
-for bin in docker kind kubectl; do
+for bin in docker kind kubectl helm; do
   command -v "$bin" >/dev/null || { echo "Thiếu $bin, xem k8s/README.md" >&2; exit 1; }
 done
 
@@ -41,19 +43,21 @@ kubectl apply -k "$ROOT/k8s/kind/addons"
 kubectl -n traefik rollout status deployment/traefik --timeout=180s
 kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
 
-log "Apply manifest (kustomize overlay k8s/kind)"
+log "Cài/nâng cấp Helm release $RELEASE (values-dev.yaml)"
 existed=0
-kubectl -n "$NAMESPACE" get deployment/backend >/dev/null 2>&1 && existed=1
-kubectl apply -k "$ROOT/k8s/kind"
+helm -n "$NAMESPACE" status "$RELEASE" >/dev/null 2>&1 && existed=1
+helm upgrade --install "$RELEASE" "$ROOT/$CHART_DIR" \
+  --namespace "$NAMESPACE" --create-namespace \
+  -f "$ROOT/$CHART_DIR/values-dev.yaml"
 if [[ "$existed" == 1 ]]; then
   # Tag :local không đổi giữa các lần build nên phải restart để pod nhận image mới
-  kubectl -n "$NAMESPACE" rollout restart deployment/backend deployment/frontend
+  kubectl -n "$NAMESPACE" rollout restart "deployment/$RELEASE-backend" "deployment/$RELEASE-frontend"
 fi
 
 log "Chờ các workload sẵn sàng"
-kubectl -n "$NAMESPACE" rollout status statefulset/db --timeout=180s
+kubectl -n "$NAMESPACE" rollout status "statefulset/$RELEASE-db" --timeout=180s
 for d in backend frontend; do
-  kubectl -n "$NAMESPACE" rollout status "deployment/$d" --timeout=300s
+  kubectl -n "$NAMESPACE" rollout status "deployment/$RELEASE-$d" --timeout=300s
 done
 
 kubectl -n "$NAMESPACE" get pods,ingress,hpa -o wide

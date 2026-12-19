@@ -4,6 +4,7 @@
 set -euo pipefail
 BASE="${BASE_URL:-http://localhost:8081}"
 NAMESPACE=devops-sample-app
+RELEASE=devops-sample-app
 fail() { echo "LỖI: $*" >&2; exit 1; }
 
 grep -q '<div id="root">' <<<"$(curl -fsS "$BASE/")" || fail "trang chủ không phải app React"
@@ -23,21 +24,21 @@ grep -qi '^x-content-type-options: nosniff' <<<"$headers" || fail "thiếu heade
 
 # HPA phải đọc được CPU từ metrics-server (lần đầu mất ~1 phút)
 for _ in $(seq 1 30); do
-  cpu=$(kubectl -n "$NAMESPACE" get hpa backend -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')
+  cpu=$(kubectl -n "$NAMESPACE" get hpa "$RELEASE-backend" -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')
   [[ -n "$cpu" ]] && break
   sleep 5
 done
 [[ -n "$cpu" ]] || fail "HPA backend chưa có số liệu CPU (metrics-server?)"
-echo "HPA backend: CPU ${cpu}% / mục tiêu 70%"
+echo "HPA backend: CPU ${cpu}%"
 
 # NetworkPolicy: pod frontend không được nối tới Postgres, pod backend thì được.
 # CHECK_NETPOL=0 để bỏ qua khi kernel thiếu nfqueue (kindnet không áp được policy).
 if [[ "${CHECK_NETPOL:-1}" == 1 ]]; then
-  if kubectl -n "$NAMESPACE" exec deploy/frontend -- timeout 3 nc -z db 5432 2>/dev/null; then
-    fail "NetworkPolicy: frontend nối được tới db:5432"
+  if kubectl -n "$NAMESPACE" exec "deploy/$RELEASE-frontend" -- timeout 3 nc -z "$RELEASE-db" 5432 2>/dev/null; then
+    fail "NetworkPolicy: frontend nối được tới Postgres"
   fi
-  kubectl -n "$NAMESPACE" exec deploy/backend -c backend -- bash -c 'exec 3<>/dev/tcp/db/5432' \
-    || fail "backend không nối được db:5432"
+  kubectl -n "$NAMESPACE" exec "deploy/$RELEASE-backend" -c backend -- bash -c "exec 3<>/dev/tcp/$RELEASE-db/5432" \
+    || fail "backend không nối được Postgres"
   echo "NetworkPolicy OK: chỉ backend nối được db"
 fi
 
