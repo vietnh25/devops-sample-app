@@ -6,7 +6,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ $fullname }}-db-headless
-  labels: {{- include "app.labels" . | nindent 4 }}
+  labels: {{- include "app.commonLabels" . | nindent 4 }}
     {{- $sel | nindent 4 }}
 spec:
   clusterIP: None
@@ -19,7 +19,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ $fullname }}-db
-  labels: {{- include "app.labels" . | nindent 4 }}
+  labels: {{- include "app.commonLabels" . | nindent 4 }}
     {{- $sel | nindent 4 }}
 spec:
   selector: {{- $sel | nindent 4 }}
@@ -30,7 +30,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: {{ $fullname }}-db
-  labels: {{- include "app.labels" . | nindent 4 }}
+  labels: {{- include "app.commonLabels" . | nindent 4 }}
     {{- $sel | nindent 4 }}
 spec:
   serviceName: {{ $fullname }}-db-headless
@@ -48,7 +48,7 @@ spec:
   {{- end }}
   template:
     metadata:
-      labels: {{- include "app.labels" . | nindent 8 }}
+      labels: {{- include "app.commonLabels" . | nindent 8 }}
         {{- $sel | nindent 8 }}
       annotations:
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}

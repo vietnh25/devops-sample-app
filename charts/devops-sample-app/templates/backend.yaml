@@ -5,7 +5,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ $fullname }}-backend
-  labels: {{- include "app.labels" . | nindent 4 }}
+  labels: {{- include "app.commonLabels" . | nindent 4 }}
     {{- $sel | nindent 4 }}
 spec:
   selector: {{- $sel | nindent 4 }}
@@ -16,7 +16,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $fullname }}-backend
-  labels: {{- include "app.labels" . | nindent 4 }}
+  labels: {{- include "app.commonLabels" . | nindent 4 }}
     {{- $sel | nindent 4 }}
 spec:
   {{- if not $v.autoscaling.enabled }}
@@ -28,7 +28,7 @@ spec:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   template:
     metadata:
-      labels: {{- include "app.labels" . | nindent 8 }}
+      labels: {{- include "app.commonLabels" . | nindent 8 }}
         {{- $sel | nindent 8 }}
       annotations:
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}

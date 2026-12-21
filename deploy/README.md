@@ -15,9 +15,13 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Health check: đặt `SLACK_WEBHOOK_URL` hoặc `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, rồi thêm vào cron.
 
-## Tự động deploy khi merge vào main (docker compose + GHCR)
+## Deploy lên VM (docker compose + GHCR), chạy tay
 
-Workflow `.github/workflows/deploy.yml`: mỗi lần merge vào `main` sẽ build image backend/frontend,
+> Từ khi chuyển sang GitOps, merge vào `main` chỉ chạy workflow **Release** (build image + cập nhật repo manifest,
+> ArgoCD deploy lên Kubernetes, xem [k8s/README.md](../k8s/README.md#deploy-lên-cluster-thật-bằng-gitops-argocd)).
+> Workflow Deploy dưới đây chỉ còn chạy tay: Actions → Deploy → Run workflow, `action=deploy` hoặc `rollback`.
+
+Workflow `.github/workflows/deploy.yml`: build image backend/frontend,
 đẩy lên GHCR với tag = 12 ký tự đầu của commit SHA, rồi SSH vào VM chạy `deploy/scripts/deploy.sh`.
 Script backup DB, chạy `docker compose up --wait`, smoke test qua Nginx; nếu bản mới lỗi thì
 **tự quay về bản đang chạy** và job báo đỏ.

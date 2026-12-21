@@ -12,12 +12,17 @@
 {{- end }}
 {{- end }}
 
-{{- define "app.labels" -}}
+{{/* Nhãn chung, không có instance: tài nguyên theo thành phần ghép thêm selectorLabels (đã có instance) */}}
+{{- define "app.commonLabels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 app.kubernetes.io/part-of: {{ include "app.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{- define "app.labels" -}}
+{{ include "app.commonLabels" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/* Selector theo thành phần: include "app.selectorLabels" (dict "ctx" . "component" "backend") */}}
