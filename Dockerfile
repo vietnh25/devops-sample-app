@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests
 RUN java -Djarmode=tools -jar target/app.jar extract --layers --launcher --destination /workspace/extracted
 
 # ---------- Stage 2: runtime ----------
-FROM eclipse-temurin:21-jre-noble
+FROM eclipse-temurin:24-jre-noble
 
 # Chạy bằng user không phải root
 RUN groupadd --system --gid 10001 app \
