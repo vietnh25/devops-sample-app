@@ -40,6 +40,9 @@ Merge vào `main` → workflow **Release** build image lên GHCR (tag = 12 ký t
 [`devops-sample-app-manifests`](https://github.com/vietnh25/devops-sample-app-manifests). ArgoCD trong cluster tự sync, CI không có quyền gì trên cluster.
 Rollback = chạy lại Release với SHA cũ, hoặc `git revert` trong repo manifest. Chi tiết: [k8s/README.md](k8s/README.md#deploy-lên-cluster-thật-bằng-gitops-argocd).
 
+## Hạ tầng AWS (Terraform)
+ALB + Auto Scaling Group + RDS PostgreSQL chạy cùng image GHCR ở trên. Cách dùng, chi phí: [terraform/README.md](terraform/README.md).
+
 ## Chạy local không dùng Docker
 ```bash
 mvn verify            # build + test (test dùng H2, không cần Postgres)
@@ -73,6 +76,7 @@ docker/         cấu hình Nginx reverse proxy cho docker compose
 compose.yaml    stack nginx + frontend + backend + Postgres
 charts/         Helm chart của app (values-dev, values-prod)
 k8s/            cluster kind local: cấu hình, add-on, script
+terraform/      hạ tầng AWS: ALB, ASG, RDS
 deploy/         systemd, Nginx, logrotate, script vận hành
 .github/        CI, Release (GitOps), CODEOWNERS, PR template, Dependabot
 ```
