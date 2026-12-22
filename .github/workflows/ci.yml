@@ -27,7 +27,7 @@ jobs:
       - name: Build & test
         run: mvn -B verify
       - name: Upload jar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-jar
           path: target/app.jar
@@ -142,7 +142,7 @@ jobs:
       - name: Lưu image cho job k8s-kind
         run: docker save devops-sample-app/backend:local devops-sample-app/frontend:local -o app-images.tar
       - name: Upload image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-images
           path: app-images.tar
