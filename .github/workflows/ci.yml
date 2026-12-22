@@ -85,7 +85,7 @@ jobs:
       - name: Nạp image vào Docker
         run: docker load -i app-images.tar
       - name: Cài helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
       - name: helm lint (dev + prod)
         run: |
           C=charts/devops-sample-app
