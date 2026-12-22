@@ -59,6 +59,17 @@ variable "allowed_cidrs" {
 }
 
 # ---------- App ----------
+variable "compute" {
+  description = "Nơi chạy app: ec2 (ASG + Docker) hoặc fargate (ECS, deploy bằng workflow Deploy ECS)"
+  type        = string
+  default     = "ec2"
+
+  validation {
+    condition     = contains(["ec2", "fargate"], var.compute)
+    error_message = "compute phải là ec2 hoặc fargate."
+  }
+}
+
 variable "image_tag" {
   description = "Tag image GHCR của backend và frontend = 12 ký tự đầu commit SHA (workflow Release tạo ra)"
   type        = string
@@ -108,6 +119,31 @@ variable "log_retention_days" {
   description = "Số ngày giữ log container trên CloudWatch"
   type        = number
   default     = 14
+}
+
+# ---------- ECS Fargate (chỉ dùng khi compute = "fargate") ----------
+variable "fargate_backend" {
+  description = "Cỡ task (CPU unit, MB) và số task tối thiểu/tối đa của backend"
+  type        = object({ cpu = number, memory = number, min = number, max = number })
+  default     = { cpu = 512, memory = 1024, min = 2, max = 4 }
+}
+
+variable "fargate_frontend" {
+  description = "Cỡ task và số task của frontend"
+  type        = object({ cpu = number, memory = number, min = number, max = number })
+  default     = { cpu = 256, memory = 512, min = 2, max = 4 }
+}
+
+variable "github_subject" {
+  description = "Phần đầu claim sub trong token OIDC của repo. Repo tạo sau 15/07/2026 có kèm ID số của owner và repo"
+  type        = string
+  default     = "repo:vietnh25@48313429/devops-sample-app@1491977946"
+}
+
+variable "create_github_oidc_provider" {
+  description = "false nếu tài khoản AWS đã có provider token.actions.githubusercontent.com (ví dụ môi trường khác đã tạo)"
+  type        = bool
+  default     = true
 }
 
 # ---------- RDS ----------

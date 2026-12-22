@@ -41,7 +41,8 @@ Merge vào `main` → workflow **Release** build image lên GHCR (tag = 12 ký t
 Rollback = chạy lại Release với SHA cũ, hoặc `git revert` trong repo manifest. Chi tiết: [k8s/README.md](k8s/README.md#deploy-lên-cluster-thật-bằng-gitops-argocd).
 
 ## Hạ tầng AWS (Terraform)
-ALB + Auto Scaling Group + RDS PostgreSQL chạy cùng image GHCR ở trên. Cách dùng, chi phí: [terraform/README.md](terraform/README.md).
+ALB + ECS Fargate (hoặc Auto Scaling Group) + RDS PostgreSQL. Workflow **Deploy ECS** build, push image lên ECR và deploy lên Fargate khi merge `main`
+(chỉ chạy sau khi đặt biến `ECS_ENV`). Cách dùng, chi phí: [terraform/README.md](terraform/README.md).
 
 ## Chạy local không dùng Docker
 ```bash
@@ -76,7 +77,7 @@ docker/         cấu hình Nginx reverse proxy cho docker compose
 compose.yaml    stack nginx + frontend + backend + Postgres
 charts/         Helm chart của app (values-dev, values-prod)
 k8s/            cluster kind local: cấu hình, add-on, script
-terraform/      hạ tầng AWS: ALB, ASG, RDS
+terraform/      hạ tầng AWS: ALB, ECS Fargate/ASG, RDS
 deploy/         systemd, Nginx, logrotate, script vận hành
 .github/        CI, Release (GitOps), CODEOWNERS, PR template, Dependabot
 ```
