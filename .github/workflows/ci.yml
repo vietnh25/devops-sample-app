@@ -53,6 +53,23 @@ jobs:
               nginx -t'
           else echo "Chưa có cấu hình Nginx"; fi
 
+  terraform:
+    name: terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+      # Provider giả lập, không cần credential AWS
+      - run: terraform test
+
   k8s-kind:
     name: k8s-kind
     # Dùng lại image job docker-build vừa build: không build backend lần 2,

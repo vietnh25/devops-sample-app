@@ -20,6 +20,7 @@ on:
       - '.github/rulesets/**'
       - '.github/dependabot.yml'
       - 'deploy/**'
+      - 'terraform/**'
   workflow_dispatch:
     inputs:
       version:

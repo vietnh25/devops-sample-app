@@ -1,0 +1,54 @@
+#!/bin/bash
+# Chạy một lần khi EC2 khởi động: cài Docker, lấy mật khẩu DB, chạy backend + frontend + nginx.
+# Log: /var/log/cloud-init-output.log
+# Phiên bản mật khẩu DB: ${password_version} (đổi số này thì ASG thay máy)
+set -euo pipefail
+
+retry() {
+  local i
+  for i in 1 2 3 4 5; do
+    "$@" && return 0
+    sleep $((i * 5))
+  done
+  return 1
+}
+
+retry dnf install -y docker
+systemctl enable --now docker
+
+install -d -m 0755 /etc/app
+cat > /etc/app/nginx.conf <<'NGINX'
+${nginx_conf}
+NGINX
+
+DB_PASSWORD=$(retry aws secretsmanager get-secret-value --region '${region}' \
+  --secret-id '${secret_arn}' --query SecretString --output text)
+install -m 0600 /dev/null /etc/app/backend.env
+cat > /etc/app/backend.env <<ENV
+SPRING_DATASOURCE_URL=${db_url}
+SPRING_DATASOURCE_USERNAME=${db_username}
+SPRING_DATASOURCE_PASSWORD=$DB_PASSWORD
+ENV
+
+retry docker pull -q '${backend_image}'
+retry docker pull -q '${frontend_image}'
+retry docker pull -q public.ecr.aws/docker/library/nginx:stable-alpine
+
+INSTANCE_ID=$(ec2-metadata --quiet --instance-id)
+docker network create app
+
+run() {
+  local name=$1
+  shift
+  docker run -d --name "$name" --network app --restart unless-stopped \
+    --log-driver awslogs \
+    --log-opt awslogs-region='${region}' \
+    --log-opt awslogs-group='${log_group}' \
+    --log-opt awslogs-stream="$name/$INSTANCE_ID" \
+    "$@"
+}
+
+run backend --memory 1g --env-file /etc/app/backend.env '${backend_image}'
+run frontend '${frontend_image}'
+run nginx -p 80:80 -v /etc/app/nginx.conf:/etc/nginx/conf.d/default.conf:ro \
+  public.ecr.aws/docker/library/nginx:stable-alpine
