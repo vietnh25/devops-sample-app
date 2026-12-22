@@ -45,7 +45,7 @@ jobs:
     outputs:
       release: ${{ steps.meta.outputs.release }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.version || github.sha }}
 
@@ -111,7 +111,7 @@ jobs:
       APP_DIR: ${{ vars.DEPLOY_APP_DIR || '/opt/devops-sample-app' }}
     steps:
       # Luôn lấy deploy.sh và compose.yaml từ đúng commit đã build
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.action == 'deploy' && inputs.version || github.sha }}
 
