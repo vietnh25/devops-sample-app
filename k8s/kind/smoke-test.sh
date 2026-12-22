@@ -7,8 +7,18 @@ NAMESPACE=devops-sample-app
 RELEASE=devops-sample-app
 fail() { echo "LỖI: $*" >&2; exit 1; }
 
+# Traefik bỏ qua route /api khi backend chưa có endpoint, lúc đó /api rơi về frontend (trả trang React).
+# Pod vừa Ready thì Traefik cần thêm chút thời gian để cập nhật route.
+for _ in $(seq 1 30); do
+  hello=$(curl -fsS "$BASE/api/hello" 2>/dev/null || true)
+  [[ -n "$hello" && "$hello" != *'<div id="root">'* ]] && break
+  hello=""
+  sleep 1
+done
+[[ -n "$hello" ]] || fail "Ingress chưa chuyển /api tới backend sau 30 giây"
+
 grep -q '<div id="root">' <<<"$(curl -fsS "$BASE/")" || fail "trang chủ không phải app React"
-curl -fsS "$BASE/api/hello"; echo
+echo "$hello"
 note="k8s smoke $(date +%s)"
 curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"content\":\"$note\"}" "$BASE/api/notes"; echo
 grep -q "$note" <<<"$(curl -fsS "$BASE/api/notes")" || fail "không đọc lại được note vừa ghi"
