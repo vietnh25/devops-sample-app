@@ -71,3 +71,74 @@ run "chan_tag_khong_co_dinh" {
 
   expect_failures = [var.image_tag]
 }
+
+run "mac_dinh_chay_ec2" {
+  command = plan
+
+  assert {
+    condition     = length(aws_ecs_service.app) == 0 && aws_autoscaling_group.app.min_size == 2
+    error_message = "Mặc định chạy trên ASG, không tạo gì cho ECS."
+  }
+}
+
+run "fargate" {
+  # apply trên provider giả lập để kiểm tra được cả giá trị chỉ biết sau khi tạo
+  command = apply
+
+  variables {
+    compute = "fargate"
+  }
+
+  override_resource {
+    target = aws_lb_target_group.ecs
+    values = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/ecs/0000000000000000" }
+  }
+  override_resource {
+    target = aws_lb.this
+    values = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:loadbalancer/app/t/0000000000000000" }
+  }
+  override_resource {
+    target = aws_lb_listener.http
+    values = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:listener/app/t/0000000000000000/0000000000000000" }
+  }
+  override_resource {
+    target = aws_iam_role.ecs_execution
+    values = { arn = "arn:aws:iam::123456789012:role/exec" }
+  }
+  override_resource {
+    target = aws_iam_openid_connect_provider.github
+    values = { arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+  }
+  override_resource {
+    target = aws_launch_template.app
+    values = { id = "lt-00000000000000000" }
+  }
+  override_resource {
+    target = aws_iam_instance_profile.app
+    values = { arn = "arn:aws:iam::123456789012:instance-profile/app" }
+  }
+
+  assert {
+    condition     = length(aws_ecs_service.app) == 2 && aws_autoscaling_group.app.max_size == 0
+    error_message = "Fargate chạy 2 service và không giữ EC2 nào."
+  }
+  assert {
+    condition     = aws_lb_listener.http.default_action[0].target_group_arn == aws_lb_target_group.ecs["frontend"].arn
+    error_message = "ALB phải chuyển mặc định sang frontend trên Fargate."
+  }
+  assert {
+    condition     = alltrue([for r in aws_ecr_repository.app : r.image_tag_mutability == "IMMUTABLE"])
+    error_message = "Tag ECR phải bất biến."
+  }
+  assert {
+    condition     = !strcontains(aws_ecs_task_definition.app["frontend"].container_definitions, "SPRING_DATASOURCE")
+    error_message = "Frontend không được nhận thông tin DB."
+  }
+  assert {
+    condition = anytrue([
+      for c in data.aws_iam_policy_document.assume_github[0].statement[0].condition :
+      endswith(c.variable, ":sub") && c.test == "StringEquals" && one(c.values) == "repo:vietnh25@48313429/devops-sample-app@1491977946:environment:aws-dev"
+    ])
+    error_message = "Role deploy chỉ tin đúng repo và environment."
+  }
+}

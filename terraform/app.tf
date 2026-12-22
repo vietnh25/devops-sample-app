@@ -48,6 +48,14 @@ resource "aws_cloudwatch_log_group" "app" {
   retention_in_days = var.log_retention_days
 }
 
+locals {
+  db_url = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?sslmode=require"
+
+  # compute = "fargate": giữ ASG nhưng không chạy máy nào, nên không tốn tiền EC2
+  asg_min = var.compute == "ec2" ? var.asg_min_size : 0
+  asg_max = var.compute == "ec2" ? var.asg_max_size : 0
+}
+
 resource "aws_launch_template" "app" {
   name_prefix            = "${local.prefix}-"
   image_id               = "resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
@@ -60,7 +68,7 @@ resource "aws_launch_template" "app" {
     log_group        = aws_cloudwatch_log_group.app.name
     secret_arn       = aws_secretsmanager_secret.db.arn
     password_version = var.db_password_version
-    db_url           = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?sslmode=require"
+    db_url           = local.db_url
     db_username      = aws_db_instance.this.username
     backend_image    = "${var.image_repository}/backend:${var.image_tag}"
     frontend_image   = "${var.image_repository}/frontend:${var.image_tag}"
@@ -99,8 +107,8 @@ resource "aws_launch_template" "app" {
 
 resource "aws_autoscaling_group" "app" {
   name                      = local.prefix
-  min_size                  = var.asg_min_size
-  max_size                  = var.asg_max_size
+  min_size                  = local.asg_min
+  max_size                  = local.asg_max
   vpc_zone_identifier       = [for s in aws_subnet.app : s.id]
   target_group_arns         = [aws_lb_target_group.app.arn]
   health_check_type         = "ELB"
@@ -108,7 +116,7 @@ resource "aws_autoscaling_group" "app" {
   default_instance_warmup   = 120
 
   # apply chỉ báo thành công khi đủ số máy tối thiểu đã healthy sau ALB
-  min_elb_capacity          = var.asg_min_size
+  min_elb_capacity          = local.asg_min
   wait_for_capacity_timeout = "15m"
 
   launch_template {

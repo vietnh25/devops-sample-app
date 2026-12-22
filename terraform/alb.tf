@@ -10,6 +10,11 @@ resource "aws_lb" "this" {
   depends_on = [aws_route.public_internet]
 }
 
+locals {
+  # Đích mặc định của ALB: nginx trên EC2, hoặc service frontend trên Fargate (xem ecs.tf)
+  default_target_group_arn = var.compute == "fargate" ? aws_lb_target_group.ecs["frontend"].arn : aws_lb_target_group.app.arn
+}
+
 resource "aws_lb_target_group" "app" {
   name                 = local.prefix
   port                 = 80
@@ -35,7 +40,7 @@ resource "aws_lb_listener" "http" {
 
   default_action {
     type             = var.certificate_arn == null ? "forward" : "redirect"
-    target_group_arn = var.certificate_arn == null ? aws_lb_target_group.app.arn : null
+    target_group_arn = var.certificate_arn == null ? local.default_target_group_arn : null
 
     dynamic "redirect" {
       for_each = var.certificate_arn == null ? [] : [1]
@@ -58,6 +63,6 @@ resource "aws_lb_listener" "https" {
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.app.arn
+    target_group_arn = local.default_target_group_arn
   }
 }

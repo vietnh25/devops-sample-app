@@ -1,0 +1,156 @@
+# Build image → push lên ECR → deploy lên ECS Fargate. Chạy song song, độc lập với Release (GHCR + ArgoCD).
+#
+# Luồng: merge vào main → đăng nhập AWS bằng OIDC → build backend/frontend, đẩy lên ECR
+#        (tag = 12 ký tự đầu commit SHA) → deploy backend, rồi frontend → smoke test.
+#        Bản mới không healthy thì ECS tự quay về bản trước và job báo đỏ.
+# Rollback / deploy lại: Actions → Deploy ECS → Run workflow, version = SHA cũ
+#        (image đã có trên ECR thì không build lại).
+#
+# Cấu hình (xem terraform/README.md#pipeline-ecr--ecs-fargate):
+#   repository variable    ECS_ENV              môi trường tự deploy khi merge main, ví dụ dev. Để trống = không tự chạy
+#   environment aws-<env>  AWS_DEPLOY_ROLE_ARN  terraform output -raw github_deploy_role_arn
+#                          APP_URL              terraform output -raw app_url (hoặc domain), dùng cho smoke test
+#                          AWS_REGION           mặc định ap-southeast-1
+name: Deploy ECS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'frontend/**'
+      - 'pom.xml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/deploy-ecs.yml'
+      - '.github/scripts/ecs-deploy.sh'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Môi trường'
+        type: choice
+        options: [dev, prod]
+        default: dev
+      version:
+        description: 'SHA commit trên main (để trống = commit mới nhất). Dùng để rollback'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# Mỗi môi trường một lần deploy, không huỷ lần đang chạy dở
+concurrency:
+  group: deploy-ecs-${{ inputs.environment || vars.ECS_ENV }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy-ecs
+    # Chưa dựng AWS (chưa đặt ECS_ENV) thì merge main không chạy job này
+    if: github.event_name == 'workflow_dispatch' || vars.ECS_ENV != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      id-token: write # lấy token OIDC để vào AWS
+    environment:
+      name: aws-${{ inputs.environment || vars.ECS_ENV }}
+      url: ${{ vars.APP_URL }}
+    env:
+      NAME: devops-sample-app-${{ inputs.environment || vars.ECS_ENV }} # = local.prefix trong Terraform
+      ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # để tìm commit cũ và kiểm tra nó nằm trên main
+
+      - name: Kiểm tra cấu hình, lấy mã nguồn cần deploy
+        id: meta
+        env:
+          VERSION: ${{ inputs.version || github.sha }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::Thiếu biến AWS_DEPLOY_ROLE_ARN trong environment aws-${NAME##*-} (xem terraform/README.md)"; exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9a-f]{7,40}$ ]] || ! sha=$(git rev-parse --verify -q "$VERSION^{commit}"); then
+            echo "::error::version phải là SHA của một commit (7-40 ký tự hex)"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha không nằm trên main, không deploy"; exit 1
+          fi
+          # Mã nguồn bản cần deploy nằm riêng; script deploy luôn lấy từ bản mới nhất
+          git worktree add --detach "$RUNNER_TEMP/app" "$sha"
+          {
+            echo "sha=$sha"
+            echo "tag=${sha::12}"
+            echo "src=$RUNNER_TEMP/app"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      # Tag ECR là bất biến: bản nào đã có thì dùng lại, không build và không ghi đè
+      - name: Image đã có trên ECR?
+        id: exists
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          for s in backend frontend; do
+            if out=$(aws ecr describe-images --repository-name "$NAME/$s" --image-ids imageTag="$TAG" 2>&1); then
+              echo "$s:$TAG đã có, bỏ qua build"
+              echo "$s=true" >> "$GITHUB_OUTPUT"
+            elif [[ "$out" != *ImageNotFoundException* ]]; then
+              echo "::error::Không đọc được ECR $NAME/$s: $out"; exit 1
+            fi
+          done
+
+      - uses: docker/setup-buildx-action@v4
+
+      # provenance: false để mỗi tag là đúng một image, lifecycle policy đếm chuẩn
+      - name: Build & push backend
+        if: steps.exists.outputs.backend != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ steps.meta.outputs.src }}
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME }}/backend:${{ steps.meta.outputs.tag }}
+          labels: org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build & push frontend
+        if: steps.exists.outputs.frontend != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ steps.meta.outputs.src }}/frontend
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME }}/frontend:${{ steps.meta.outputs.tag }}
+          labels: org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      # Backend trước: frontend mới có thể cần API mới
+      - name: Deploy lên ECS
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          for s in backend frontend; do
+            .github/scripts/ecs-deploy.sh "$NAME" "$s" "$REGISTRY/$NAME/$s:$TAG"
+          done
+          echo "### ECS \`$NAME\` → \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test
+        if: env.APP_URL != ''
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors "$APP_URL/" | grep '<div id="root">'
+          curl -fsSL --retry 5 --retry-all-errors "$APP_URL/api/hello"
+          curl -fsSL --retry 5 --retry-all-errors "$APP_URL/actuator/health"

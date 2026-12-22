@@ -23,3 +23,8 @@ output "db_secret_arn" {
 output "log_group" {
   value = aws_cloudwatch_log_group.app.name
 }
+
+output "github_deploy_role_arn" {
+  description = "Điền vào biến AWS_DEPLOY_ROLE_ARN của environment aws-<env> trên GitHub"
+  value       = one(aws_iam_role.github_deploy[*].arn)
+}
